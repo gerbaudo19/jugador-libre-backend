@@ -1,0 +1,171 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { ENV } from '../config/env';
+import { logger } from '../utils/logger';
+
+export class StorageService {
+  private s3Client: S3Client;
+  private bucket: string;
+  private publicBaseUrl: string;
+  private localUploadsDir: string;
+
+  constructor() {
+    this.s3Client = new S3Client({
+      endpoint: ENV.S3_ENDPOINT,
+      region: ENV.S3_REGION,
+      credentials: {
+        accessKeyId: ENV.S3_ACCESS_KEY,
+        secretAccessKey: ENV.S3_SECRET_KEY,
+      },
+      forcePathStyle: true,
+      maxAttempts: 1,
+    });
+    this.bucket = ENV.S3_BUCKET_PROFILE_IMAGES;
+    this.publicBaseUrl = ENV.S3_PUBLIC_URL.replace(/\/$/, '');
+    this.localUploadsDir = path.join(process.cwd(), 'uploads');
+    if (!fs.existsSync(this.localUploadsDir)) {
+      fs.mkdirSync(this.localUploadsDir, { recursive: true });
+    }
+  }
+
+  /**
+   * Validates, square-crops, normalizes orientation, optimizes to WebP (max 256x256, Q=75, <100KB),
+   * and saves avatar securely with automatic local fallback.
+   */
+  async uploadProfileAvatar(
+    inputBuffer: Buffer,
+    mimetype: string
+  ): Promise<{ key: string; url: string; size: number }> {
+    const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
+    const normMime = mimetype.toLowerCase();
+    if (!allowedMimes.includes(normMime)) {
+      throw new Error(`Formato de imagen no permitido (${mimetype}). Use JPEG, PNG o WebP.`);
+    }
+
+    if (inputBuffer.length > 5 * 1024 * 1024) {
+      throw new Error('La imagen original excede el tamaño máximo permitido de 5 MB.');
+    }
+
+    let optimizedBuffer: Buffer = inputBuffer;
+    let extension = 'webp';
+    let contentType = 'image/webp';
+
+    if (normMime === 'image/jpeg') {
+      extension = 'jpg';
+      contentType = 'image/jpeg';
+    } else if (normMime === 'image/png') {
+      extension = 'png';
+      contentType = 'image/png';
+    }
+
+    try {
+      // Dynamic require to support platforms where sharp native binaries are not available (e.g. linux-arm 32-bit)
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const sharpModule = require('sharp');
+      const sharpFunc = sharpModule.default || sharpModule;
+      optimizedBuffer = await sharpFunc(inputBuffer)
+        .rotate()
+        .resize(256, 256, {
+          fit: 'cover',
+          position: 'center',
+        })
+        .webp({
+          quality: 75,
+          effort: 6,
+        })
+        .toBuffer();
+      extension = 'webp';
+      contentType = 'image/webp';
+    } catch (sharpError: any) {
+      logger.warn(
+        `[StorageService] Sharp optimization fallback on this runtime (${sharpError?.message || 'unavailable'}). Using validated image buffer.`
+      );
+    }
+
+    const uniqueKey = `avatar-${crypto.randomUUID()}.${extension}`;
+
+    // Siempre guardar en disco local para acceso inmediato de alta velocidad
+    const localFilePath = path.join(this.localUploadsDir, uniqueKey);
+    try {
+      await fs.promises.writeFile(localFilePath, optimizedBuffer);
+    } catch (writeErr) {
+      logger.warn('[StorageService] Error guardando copia local de avatar', { error: String(writeErr) });
+    }
+
+    // Intentar subida a SeaweedFS S3
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000);
+
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: uniqueKey,
+          Body: optimizedBuffer,
+          ContentType: contentType,
+        }),
+        { abortSignal: controller.signal }
+      );
+      clearTimeout(timeoutId);
+    } catch (s3Err) {
+      logger.warn('[StorageService] Subida a S3 falló o timeout, usando copia local en disco', { error: String(s3Err) });
+    }
+
+    const baseUrl = process.env.NODE_ENV === 'test'
+      ? `http://localhost:${ENV.PORT || 4000}`
+      : (ENV.PUBLIC_API_URL || 'https://api.jugadorlibre.com');
+    const finalUrl = `${baseUrl}/uploads/${this.bucket}/${uniqueKey}`;
+
+    return {
+      key: uniqueKey,
+      url: finalUrl,
+      size: optimizedBuffer.length,
+    };
+  }
+
+  /**
+   * Deletes an avatar object freeing quota or disk space.
+   */
+  async deleteProfileAvatar(avatarUrlOrKey: string): Promise<void> {
+    if (!avatarUrlOrKey) return;
+
+    let key = avatarUrlOrKey;
+    if (avatarUrlOrKey.includes('/')) {
+      const parts = avatarUrlOrKey.split('/');
+      key = parts[parts.length - 1];
+    }
+
+    if (!key.startsWith('avatar-')) return;
+
+    // Delete local file if present
+    const localFilePath = path.join(this.localUploadsDir, key);
+    if (fs.existsSync(localFilePath)) {
+      try {
+        await fs.promises.unlink(localFilePath);
+      } catch (err) {
+        logger.error(`Error deleting local avatar ${key}`, err);
+      }
+    }
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 1500);
+
+      await this.s3Client.send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+        { abortSignal: controller.signal }
+      );
+      clearTimeout(timeoutId);
+    } catch {
+      // Silent error on remote delete
+    }
+  }
+}
+
+export const defaultStorageService = new StorageService();
+

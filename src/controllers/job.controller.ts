@@ -1,0 +1,167 @@
+import { Response } from 'express';
+import { ZodError } from 'zod';
+import { JobService } from '../services/job.service';
+import { AuthenticatedRequest } from '../middlewares/auth.middleware';
+
+export class JobController {
+  private jobService: JobService;
+
+  constructor(jobService?: JobService) {
+    this.jobService = jobService || new JobService();
+  }
+
+  private handleError(res: Response, error: any) {
+    if (error instanceof ZodError) {
+      const messages = error.errors.map((e) => e.message);
+      const errors = error.errors.map((e) => ({
+        field: e.path.join('.'),
+        message: e.message,
+      }));
+      return res.status(400).json({
+        success: false,
+        message: messages[0] || 'Error de validación en la convocatoria',
+        errors,
+      });
+    }
+
+    const statusCode = error.statusCode || 500;
+    const message = error.message || 'Error interno del servidor';
+
+    return res.status(statusCode).json({
+      success: false,
+      message,
+    });
+  }
+
+  // Public: List active jobs
+  listActive = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const {
+        q,
+        position,
+        compensationType,
+        offerType,
+        staffDepartment,
+        city,
+        state,
+        country,
+        playerAge,
+        scoutType,
+        onlyVerified,
+        closingSoon,
+        sortBy,
+        limit,
+        offset,
+      } = req.query;
+      const data = await this.jobService.listActiveJobs({
+        q: q as string,
+        position: position as string,
+        compensationType: compensationType as string,
+        offerType: offerType ? String(offerType) : undefined,
+        staffDepartment: staffDepartment ? String(staffDepartment) : undefined,
+        city: city as string,
+        state: state as string,
+        country: country as string,
+        playerAge: playerAge ? parseInt(playerAge as string, 10) : undefined,
+        scoutType: scoutType ? String(scoutType) : undefined,
+        onlyVerified: onlyVerified !== undefined ? onlyVerified === 'true' : undefined,
+        closingSoon: closingSoon !== undefined ? closingSoon === 'true' : undefined,
+        sortBy: sortBy ? (String(sortBy) as any) : undefined,
+        limit: limit ? parseInt(limit as string, 10) : 15,
+        offset: offset ? parseInt(offset as string, 10) : 0,
+      });
+      return res.status(200).json({
+        success: true,
+        data: data.items,
+        total: data.total,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Public: Get job details
+  getJobById = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      const job = await this.jobService.getJobOfferById(id);
+      return res.status(200).json({
+        success: true,
+        data: job,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Scout: Create new job offer
+  createJob = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'No autenticado' });
+      }
+      const job = await this.jobService.createJobOffer(req.user.id, req.body);
+      return res.status(201).json({
+        success: true,
+        message: 'Convocatoria creada exitosamente',
+        data: job,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Scout: Get my jobs list
+  getMyJobs = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'No autenticado' });
+      }
+      const { status } = req.query;
+      const jobs = await this.jobService.getMyJobOffers(req.user.id, status as any);
+      return res.status(200).json({
+        success: true,
+        data: jobs,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Scout: Change status (pause/close/activate)
+  updateStatus = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'No autenticado' });
+      }
+      const { id } = req.params;
+      const { status } = req.body;
+      const updated = await this.jobService.updateJobStatus(req.user.id, id, status);
+      return res.status(200).json({
+        success: true,
+        message: `Estado de la convocatoria actualizado a ${status}`,
+        data: updated,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Scout: Update job details
+  updateJob = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'No autenticado' });
+      }
+      const { id } = req.params;
+      const updated = await this.jobService.updateJobOffer(req.user.id, id, req.body);
+      return res.status(200).json({
+        success: true,
+        message: 'Convocatoria actualizada con éxito',
+        data: updated,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+}

@@ -1,0 +1,653 @@
+import crypto from 'crypto';
+import { Pool } from 'pg';
+import {
+  CreateJobOfferDTO,
+  JobOffer,
+  JobOfferStatus,
+  JobOfferType,
+  JobOfferWithScout,
+  ListActiveJobsFilters,
+  UpdateJobOfferDTO,
+} from '../types/job';
+import { getDbPool } from '../db/db';
+
+const STAFF_KEYWORDS = [
+  'director técnico',
+  'director tecnico',
+  'ayudante de campo',
+  'preparador físico',
+  'preparador fisico',
+  'entrenador de arqueros',
+  'analista de video',
+  'kinesiólogo',
+  'kinesiologo',
+  'fisioterapeuta',
+  'nutricionista',
+  'psicólogo deportivo',
+  'psicologo deportivo',
+  'utilero',
+  'coordinador de inferiores',
+];
+
+export function resolveJobOfferType(
+  job: {
+    offer_type?: string | null;
+    position_sought?: string | null;
+    description?: string | null;
+    title?: string | null;
+  },
+  scoutOrgName?: string | null
+): JobOfferType {
+  if (job.offer_type === 'prueba' || job.offer_type === 'oferta_club' || job.offer_type === 'staff') {
+    return job.offer_type;
+  }
+  const pos = (job.position_sought || '').trim().toLowerCase();
+  if (STAFF_KEYWORDS.some((kw) => pos.includes(kw))) {
+    return 'staff';
+  }
+  const org = (scoutOrgName || '').trim().toLowerCase();
+  const desc = (job.description || '').trim().toLowerCase();
+  if (
+    org === 'jugador libre oficial' ||
+    pos.includes('prueba abierta') ||
+    desc.includes('radar de pruebas')
+  ) {
+    return 'prueba';
+  }
+  return 'oferta_club';
+}
+
+export interface IJobRepository {
+  create(scoutId: string, data: CreateJobOfferDTO): Promise<JobOffer>;
+  update(id: string, data: UpdateJobOfferDTO): Promise<JobOffer | null>;
+  updateStatus(id: string, status: JobOfferStatus): Promise<JobOffer | null>;
+  findById(id: string): Promise<JobOffer | null>;
+  findWithScoutById(id: string): Promise<JobOfferWithScout | null>;
+  findByScoutId(scoutId: string, status?: JobOfferStatus): Promise<JobOfferWithScout[]>;
+  listActive(filters?: ListActiveJobsFilters): Promise<{ items: JobOfferWithScout[]; total: number }>;
+  listAllForAdmin?(): Promise<JobOfferWithScout[]>;
+}
+
+export class MemoryJobRepository implements IJobRepository {
+  private jobs: Map<string, JobOffer> = new Map();
+  private scoutGetter?: (scoutId: string) => Promise<any | null>;
+
+  constructor(scoutGetter?: (scoutId: string) => Promise<any | null>) {
+    this.scoutGetter = scoutGetter;
+  }
+
+  setScoutGetter(scoutGetter: (scoutId: string) => Promise<any | null>) {
+    this.scoutGetter = scoutGetter;
+  }
+
+  async create(scoutId: string, data: CreateJobOfferDTO): Promise<JobOffer> {
+    const now = new Date();
+    const posLower = (data.positionSought || '').toLowerCase();
+    const defaultType: JobOfferType =
+      data.offerType ||
+      (STAFF_KEYWORDS.some((kw) => posLower.includes(kw))
+        ? 'staff'
+        : posLower.includes('prueba abierta')
+        ? 'prueba'
+        : 'oferta_club');
+    const newJob: JobOffer = {
+      id: crypto.randomUUID(),
+      scout_id: scoutId,
+      title: data.title,
+      description: data.description,
+      position_sought: data.positionSought,
+      min_age: data.minAge,
+      max_age: data.maxAge,
+      preferred_foot: data.preferredFoot || 'Cualquiera',
+      location_city: data.locationCity,
+      location_country: data.locationCountry,
+      location_state: data.locationState || null,
+      location_address: data.locationAddress || null,
+      compensation_type: data.compensationType,
+      offer_type: defaultType,
+      staff_department: data.staffDepartment || null,
+      application_type: data.applicationType || 'in_app',
+      application_url: data.applicationUrl || null,
+      contact_whatsapp: data.contactWhatsapp || null,
+      contact_email: data.contactEmail || null,
+      flyer_image_url: data.flyerImageUrl || null,
+      status: 'active',
+      deadline: data.deadline || null,
+      created_at: now,
+      updated_at: now,
+    };
+    this.jobs.set(newJob.id, newJob);
+    return { ...newJob };
+  }
+
+  async update(id: string, data: UpdateJobOfferDTO): Promise<JobOffer | null> {
+    const job = this.jobs.get(id);
+    if (!job) return null;
+
+    const updated: JobOffer = {
+      ...job,
+      title: data.title !== undefined ? data.title : job.title,
+      description: data.description !== undefined ? data.description : job.description,
+      position_sought: data.positionSought !== undefined ? data.positionSought : job.position_sought,
+      min_age: data.minAge !== undefined ? data.minAge : job.min_age,
+      max_age: data.maxAge !== undefined ? data.maxAge : job.max_age,
+      preferred_foot: data.preferredFoot !== undefined ? data.preferredFoot : job.preferred_foot,
+      location_city: data.locationCity !== undefined ? data.locationCity : job.location_city,
+      location_country: data.locationCountry !== undefined ? data.locationCountry : job.location_country,
+      location_state: data.locationState !== undefined ? data.locationState : job.location_state,
+      location_address: data.locationAddress !== undefined ? data.locationAddress : job.location_address,
+      compensation_type: data.compensationType !== undefined ? data.compensationType : job.compensation_type,
+      offer_type: data.offerType !== undefined ? data.offerType : job.offer_type,
+      status: data.status !== undefined ? data.status : job.status,
+      deadline: data.deadline !== undefined ? data.deadline : job.deadline,
+      updated_at: new Date(),
+    };
+    this.jobs.set(id, updated);
+    return { ...updated };
+  }
+
+  async updateStatus(id: string, status: JobOfferStatus): Promise<JobOffer | null> {
+    return this.update(id, { status });
+  }
+
+  async findById(id: string): Promise<JobOffer | null> {
+    const job = this.jobs.get(id);
+    return job ? { ...job } : null;
+  }
+
+  async findWithScoutById(id: string): Promise<JobOfferWithScout | null> {
+    const job = this.jobs.get(id);
+    if (!job) return null;
+
+    let scoutData = this.scoutGetter ? await this.scoutGetter(job.scout_id) : null;
+    if (!scoutData) {
+      scoutData = {
+        id: job.scout_id,
+        organization_name: 'Club / Entidad Deportiva',
+        scout_type: 'club',
+        city: job.location_city,
+        country: job.location_country,
+        website_or_social: null,
+        contact_phone: null,
+        is_verified: true,
+      };
+    }
+
+    return {
+      ...job,
+      offer_type: resolveJobOfferType(job, scoutData?.organization_name),
+      scout: scoutData,
+      applications_count: 0,
+    };
+  }
+
+  async findByScoutId(scoutId: string, status?: JobOfferStatus): Promise<JobOfferWithScout[]> {
+    const results: JobOfferWithScout[] = [];
+    const scoutData = this.scoutGetter ? await this.scoutGetter(scoutId) : null;
+
+    for (const job of this.jobs.values()) {
+      if (job.scout_id === scoutId) {
+        if (!status || job.status === status) {
+          const resolvedScout = scoutData || {
+            id: scoutId,
+            organization_name: 'Mi Club / Entidad',
+            scout_type: 'club',
+            city: job.location_city,
+            country: job.location_country,
+            website_or_social: null,
+            contact_phone: null,
+            is_verified: true,
+          };
+          results.push({
+            ...job,
+            offer_type: resolveJobOfferType(job, resolvedScout.organization_name),
+            scout: resolvedScout,
+            applications_count: 0,
+          });
+        }
+      }
+    }
+
+    return results.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+  }
+
+  async listActive(filters?: ListActiveJobsFilters): Promise<{ items: JobOfferWithScout[]; total: number }> {
+    const candidates: JobOfferWithScout[] = [];
+    for (const job of this.jobs.values()) {
+      if (job.status === 'active') {
+        const withScout = await this.findWithScoutById(job.id);
+        if (!withScout) continue;
+
+        if (filters?.q && filters.q.trim().length > 0) {
+          const term = filters.q.trim().toLowerCase();
+          const matchTitle = withScout.title.toLowerCase().includes(term);
+          const matchPosition = withScout.position_sought.toLowerCase().includes(term);
+          const matchCity = withScout.location_city.toLowerCase().includes(term);
+          const matchDesc = withScout.description.toLowerCase().includes(term);
+          const matchClub = (withScout.scout?.organization_name || '').toLowerCase().includes(term);
+          if (!matchTitle && !matchPosition && !matchCity && !matchDesc && !matchClub) {
+            continue;
+          }
+        }
+
+        if (
+          filters?.offerType === 'prueba' ||
+          filters?.offerType === 'oferta_club' ||
+          filters?.offerType === 'staff'
+        ) {
+          const resolvedType = resolveJobOfferType(withScout, withScout.scout?.organization_name);
+          if (resolvedType !== filters.offerType) {
+            continue;
+          }
+        }
+
+        if (filters?.staffDepartment) {
+          const dept = filters.staffDepartment.toLowerCase();
+          const jobDept = (withScout.staff_department || '').toLowerCase();
+          const jobPos = (withScout.position_sought || '').toLowerCase();
+          const jobDesc = (withScout.description || '').toLowerCase();
+          if (!jobDept.includes(dept) && !jobPos.includes(dept) && !jobDesc.includes(dept)) {
+            continue;
+          }
+        }
+
+    if (filters?.position) {
+          const filterPos = filters.position.toLowerCase();
+          const jobPos = withScout.position_sought.toLowerCase();
+          const isAllPositions = jobPos.includes('todas');
+          if (!jobPos.includes(filterPos) && !isAllPositions) {
+            continue;
+          }
+        }
+
+        if (filters?.compensationType && withScout.compensation_type !== filters.compensationType) {
+          continue;
+        }
+
+        if (filters?.city && !withScout.location_city.toLowerCase().includes(filters.city.toLowerCase())) {
+          continue;
+        }
+        if (filters?.country && !withScout.location_country.toLowerCase().includes(filters.country.toLowerCase())) {
+          continue;
+        }
+
+        if (filters?.playerAge !== undefined && filters.playerAge !== null) {
+          const age = filters.playerAge;
+          if (age < withScout.min_age || age > withScout.max_age) {
+            continue;
+          }
+        }
+
+        if (filters?.scoutType && withScout.scout?.scout_type !== filters.scoutType) {
+          continue;
+        }
+
+        if (filters?.onlyVerified && !withScout.scout?.is_verified) {
+          continue;
+        }
+
+        if (filters?.closingSoon && !withScout.deadline) {
+          continue;
+        }
+
+        candidates.push(withScout);
+      }
+    }
+
+    if (filters?.sortBy === 'closing_soon') {
+      candidates.sort((a, b) => {
+        if (!a.deadline && !b.deadline) return b.created_at.getTime() - a.created_at.getTime();
+        if (!a.deadline) return 1;
+        if (!b.deadline) return -1;
+        return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
+      });
+    } else {
+      candidates.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+    }
+
+    const total = candidates.length;
+    const offset = filters?.offset || 0;
+    const limit = filters?.limit || 15;
+    const items = candidates.slice(offset, offset + limit);
+
+    return { items, total };
+  }
+
+  async listAllForAdmin(): Promise<JobOfferWithScout[]> {
+    const results: JobOfferWithScout[] = [];
+    for (const job of this.jobs.values()) {
+      const withScout = await this.findWithScoutById(job.id);
+      if (withScout) results.push(withScout);
+    }
+    return results.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+  }
+
+  clear(): void {
+    this.jobs.clear();
+  }
+}
+
+export class PgJobRepository implements IJobRepository {
+  private pool: Pool;
+
+  constructor(pool?: Pool) {
+    const p = pool || getDbPool();
+    if (!p) throw new Error('No se pudo inicializar la conexión con PostgreSQL para JobRepository');
+    this.pool = p;
+  }
+
+  async create(scoutId: string, data: CreateJobOfferDTO): Promise<JobOffer> {
+    const posLower = (data.positionSought || '').toLowerCase();
+    const resolvedType: JobOfferType =
+      data.offerType ||
+      (STAFF_KEYWORDS.some((kw) => posLower.includes(kw))
+        ? 'staff'
+        : posLower.includes('prueba abierta')
+        ? 'prueba'
+        : 'oferta_club');
+    const query = `
+      INSERT INTO job_offers (
+        scout_id, title, description, position_sought, min_age, max_age,
+        preferred_foot, location_city, location_country, location_state, location_address, compensation_type,
+        offer_type, status, deadline
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active', $14)
+      RETURNING *
+    `;
+    const values = [
+      scoutId,
+      data.title,
+      data.description,
+      data.positionSought,
+      data.minAge,
+      data.maxAge,
+      data.preferredFoot || 'Cualquiera',
+      data.locationCity,
+      data.locationCountry,
+      data.locationState || null,
+      data.locationAddress || null,
+      data.compensationType,
+      resolvedType,
+      data.deadline || null,
+      data.staffDepartment || null,
+    ];
+    const res = await this.pool.query(query, values);
+    return res.rows[0];
+  }
+
+  async update(id: string, data: UpdateJobOfferDTO): Promise<JobOffer | null> {
+    const current = await this.findById(id);
+    if (!current) return null;
+
+    const query = `
+      UPDATE job_offers SET
+        title = COALESCE($1, title),
+        description = COALESCE($2, description),
+        position_sought = COALESCE($3, position_sought),
+        min_age = COALESCE($4, min_age),
+        max_age = COALESCE($5, max_age),
+        preferred_foot = COALESCE($6, preferred_foot),
+        location_city = COALESCE($7, location_city),
+        location_country = COALESCE($8, location_country),
+        location_state = COALESCE($9, location_state),
+        location_address = COALESCE($10, location_address),
+        compensation_type = COALESCE($11, compensation_type),
+        offer_type = COALESCE($12, offer_type),
+        status = COALESCE($13, status),
+        deadline = COALESCE($14, deadline),
+        updated_at = NOW()
+      WHERE id = $15
+      RETURNING *
+    `;
+    const values = [
+      data.title !== undefined ? data.title : null,
+      data.description !== undefined ? data.description : null,
+      data.positionSought !== undefined ? data.positionSought : null,
+      data.minAge !== undefined ? data.minAge : null,
+      data.maxAge !== undefined ? data.maxAge : null,
+      data.preferredFoot !== undefined ? data.preferredFoot : null,
+      data.locationCity !== undefined ? data.locationCity : null,
+      data.locationCountry !== undefined ? data.locationCountry : null,
+      data.locationState !== undefined ? data.locationState : null,
+      data.locationAddress !== undefined ? data.locationAddress : null,
+      data.compensationType !== undefined ? data.compensationType : null,
+      data.offerType !== undefined ? data.offerType : null,
+      data.status !== undefined ? data.status : null,
+      data.deadline !== undefined ? data.deadline : null,
+      data.staffDepartment !== undefined ? data.staffDepartment : null,
+      id,
+    ];
+    const res = await this.pool.query(query, values);
+    return res.rows.length ? res.rows[0] : null;
+  }
+
+  async updateStatus(id: string, status: JobOfferStatus): Promise<JobOffer | null> {
+    const query = 'UPDATE job_offers SET status = $1, updated_at = NOW() WHERE id = $2 RETURNING *';
+    const res = await this.pool.query(query, [status, id]);
+    return res.rows.length ? res.rows[0] : null;
+  }
+
+  async findById(id: string): Promise<JobOffer | null> {
+    const res = await this.pool.query('SELECT * FROM job_offers WHERE id = $1 LIMIT 1', [id]);
+    return res.rows.length ? res.rows[0] : null;
+  }
+
+  async findWithScoutById(id: string): Promise<JobOfferWithScout | null> {
+    const query = `
+      SELECT 
+        j.*,
+        json_build_object(
+          'id', s.id,
+          'organization_name', s.organization_name,
+          'scout_type', s.scout_type,
+          'competition_category', s.competition_category,
+          'city', s.city,
+          'country', s.country,
+          'website_or_social', s.website_or_social,
+          'contact_phone', s.contact_phone,
+          'is_verified', s.is_verified,
+          'avatar_url', u.avatar_url
+        ) AS scout,
+        (SELECT COUNT(*)::int FROM applications a WHERE a.job_offer_id = j.id) AS applications_count
+      FROM job_offers j
+      JOIN scouts s ON j.scout_id = s.id
+      LEFT JOIN users u ON s.user_id = u.id
+      WHERE j.id = $1
+      LIMIT 1
+    `;
+    const res = await this.pool.query(query, [id]);
+    return res.rows.length ? res.rows[0] : null;
+  }
+
+  async findByScoutId(scoutId: string, status?: JobOfferStatus): Promise<JobOfferWithScout[]> {
+    let query = `
+      SELECT 
+        j.*,
+        json_build_object(
+          'id', s.id,
+          'organization_name', s.organization_name,
+          'scout_type', s.scout_type,
+          'competition_category', s.competition_category,
+          'city', s.city,
+          'country', s.country,
+          'website_or_social', s.website_or_social,
+          'contact_phone', s.contact_phone,
+          'is_verified', s.is_verified,
+          'avatar_url', u.avatar_url
+        ) AS scout,
+        (SELECT COUNT(*)::int FROM applications a WHERE a.job_offer_id = j.id) AS applications_count
+      FROM job_offers j
+      JOIN scouts s ON j.scout_id = s.id
+      LEFT JOIN users u ON s.user_id = u.id
+      WHERE j.scout_id = $1
+    `;
+    const values: any[] = [scoutId];
+
+    if (status) {
+      query += ' AND j.status = $2';
+      values.push(status);
+    }
+
+    query += ' ORDER BY j.created_at DESC';
+    const res = await this.pool.query(query, values);
+    return res.rows;
+  }
+
+  async listActive(filters?: ListActiveJobsFilters): Promise<{ items: JobOfferWithScout[]; total: number }> {
+    const where = ["j.status = 'active'"];
+    const values: any[] = [];
+    let idx = 1;
+
+    if (filters?.q && filters.q.trim().length > 0) {
+      where.push(`(j.title ILIKE $${idx} OR j.position_sought ILIKE $${idx} OR j.location_city ILIKE $${idx} OR COALESCE(j.location_state, '') ILIKE $${idx} OR COALESCE(j.location_address, '') ILIKE $${idx} OR j.description ILIKE $${idx})`);
+      values.push(`%${filters.q.trim()}%`);
+      idx++;
+    }
+
+    // DT-24 + Bolsa de Staff: Filtro por Tipo de Publicación ('prueba' | 'oferta_club' | 'staff')
+    if (
+      filters?.offerType === 'prueba' ||
+      filters?.offerType === 'oferta_club' ||
+      filters?.offerType === 'staff'
+    ) {
+      where.push(
+        `COALESCE(j.offer_type, CASE WHEN j.position_sought ILIKE '%director técnico%' OR j.position_sought ILIKE '%preparador físico%' OR j.position_sought ILIKE '%analista de video%' OR j.position_sought ILIKE '%kinesiólogo%' OR j.position_sought ILIKE '%utilero%' OR j.position_sought ILIKE '%entrenador de arqueros%' OR j.position_sought ILIKE '%ayudante de campo%' THEN 'staff' WHEN s.organization_name = 'Jugador Libre Oficial' OR j.position_sought ILIKE '%prueba abierta%' OR j.description ILIKE '%RADAR DE PRUEBAS%' THEN 'prueba' ELSE 'oferta_club' END) = $${idx++}`
+      );
+      values.push(filters.offerType);
+    }
+
+    if (filters?.position) {
+      where.push(`(j.position_sought ILIKE $${idx} OR j.position_sought ILIKE '%todas%')`);
+      values.push(`%${filters.position}%`);
+      idx++;
+    }
+
+    if (filters?.compensationType) {
+      where.push(`j.compensation_type = $${idx++}`);
+      values.push(filters.compensationType);
+    }
+
+    if (filters?.state && filters.state.trim().length > 0) {
+      const rawState = filters.state.trim();
+      const cleanState = rawState.replace(/\([^)]*\)/g, '').trim();
+      if (rawState.toLowerCase().includes('caba') || rawState.toLowerCase().includes('ciudad autónoma')) {
+        where.push(`(j.location_state ILIKE $${idx} OR j.location_city ILIKE $${idx} OR j.location_state ILIKE '%CABA%' OR j.location_city ILIKE '%CABA%')`);
+        values.push(`%${cleanState || 'Buenos Aires'}%`);
+        idx++;
+      } else {
+        where.push(`(j.location_state ILIKE $${idx} OR j.location_city ILIKE $${idx})`);
+        values.push(`%${cleanState || rawState}%`);
+        idx++;
+      }
+    }
+    if (filters?.city && filters.city.trim().length > 0) {
+      const rawCity = filters.city.trim();
+      const cleanCity = rawCity.replace(/\([^)]*\)/g, '').trim();
+      where.push(`(j.location_city ILIKE $${idx} OR COALESCE(j.location_address, '') ILIKE $${idx})`);
+      values.push(`%${cleanCity || rawCity}%`);
+      idx++;
+    }
+    if (filters?.country && filters.country.trim().length > 0) {
+      where.push(`j.location_country ILIKE $${idx++}`);
+      values.push(`%${filters.country.trim()}%`);
+    }
+
+    if (filters?.playerAge !== undefined && filters.playerAge !== null) {
+      where.push(`j.min_age <= $${idx} AND j.max_age >= $${idx}`);
+      values.push(filters.playerAge);
+      idx++;
+    }
+
+    if (filters?.scoutType) {
+      if (filters.scoutType === 'agencia') {
+        where.push(`s.scout_type IN ('agencia', 'agente', 'independiente')`);
+      } else if (filters.scoutType === 'club') {
+        where.push(`(s.scout_type = 'club' OR s.organization_name = 'Jugador Libre Oficial')`);
+      } else {
+        where.push(`s.scout_type = $${idx++}`);
+        values.push(filters.scoutType);
+      }
+    }
+    if (filters?.onlyVerified) {
+      where.push(`s.is_verified = TRUE`);
+    }
+    if (filters?.closingSoon) {
+      where.push(`j.deadline IS NOT NULL`);
+    }
+
+    const whereClause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::int as count FROM job_offers j JOIN scouts s ON j.scout_id = s.id ${whereClause}`,
+      values
+    );
+    const total = countRes.rows[0].count;
+
+    const limit = filters?.limit || 15;
+    const offset = filters?.offset || 0;
+    const orderBy =
+      filters?.sortBy === 'closing_soon'
+        ? 'j.deadline ASC NULLS LAST, j.created_at DESC'
+        : 'j.created_at DESC';
+
+    const dataQuery = `
+      SELECT 
+        j.*,
+        json_build_object(
+          'id', s.id,
+          'organization_name', s.organization_name,
+          'scout_type', s.scout_type,
+          'competition_category', s.competition_category,
+          'city', s.city,
+          'country', s.country,
+          'website_or_social', s.website_or_social,
+          'contact_phone', s.contact_phone,
+          'is_verified', s.is_verified,
+          'avatar_url', u.avatar_url
+        ) AS scout,
+        (SELECT COUNT(*)::int FROM applications a WHERE a.job_offer_id = j.id) AS applications_count
+      FROM job_offers j
+      JOIN scouts s ON j.scout_id = s.id
+      LEFT JOIN users u ON s.user_id = u.id
+      ${whereClause}
+      ORDER BY ${orderBy}
+      LIMIT $${idx++} OFFSET $${idx++}
+    `;
+    values.push(limit, offset);
+
+    const res = await this.pool.query(dataQuery, values);
+    return { items: res.rows, total };
+  }
+
+  async listAllForAdmin(): Promise<JobOfferWithScout[]> {
+    const query = `
+      SELECT 
+        j.*,
+        json_build_object(
+          'id', s.id,
+          'organization_name', s.organization_name,
+          'scout_type', s.scout_type,
+          'competition_category', s.competition_category,
+          'city', s.city,
+          'country', s.country,
+          'website_or_social', s.website_or_social,
+          'contact_phone', s.contact_phone,
+          'is_verified', s.is_verified,
+          'avatar_url', u.avatar_url
+        ) AS scout,
+        (SELECT COUNT(*)::int FROM applications a WHERE a.job_offer_id = j.id) AS applications_count
+      FROM job_offers j
+      JOIN scouts s ON j.scout_id = s.id
+      LEFT JOIN users u ON s.user_id = u.id
+      ORDER BY j.created_at DESC
+    `;
+    const res = await this.pool.query(query);
+    return res.rows;
+  }
+}
+
+import { defaultScoutRepository } from './scout.repository';
+
+const pool = getDbPool();
+export const defaultJobRepository: IJobRepository = pool
+  ? new PgJobRepository(pool)
+  : new MemoryJobRepository(async (scoutId: string) => defaultScoutRepository.getProfileById(scoutId));
