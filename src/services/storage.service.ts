@@ -94,23 +94,61 @@ export class StorageService {
       logger.warn('[StorageService] Error guardando copia local de avatar', { error: String(writeErr) });
     }
 
-    // Intentar subida a SeaweedFS S3
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
+    // Intentar subida a Supabase Storage (nube persistente) si está configurado
+    if (ENV.SUPABASE_URL && ENV.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const supaBucket = ENV.SUPABASE_STORAGE_BUCKET || this.bucket;
+        const supaEndpoint = `${ENV.SUPABASE_URL}/storage/v1/object/${supaBucket}/${uniqueKey}`;
+        const supaRes = await fetch(supaEndpoint, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${ENV.SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: ENV.SUPABASE_SERVICE_ROLE_KEY,
+            'Content-Type': contentType,
+            'x-upsert': 'true',
+          },
+          body: new Uint8Array(optimizedBuffer),
+        });
 
-      await this.s3Client.send(
-        new PutObjectCommand({
-          Bucket: this.bucket,
-          Key: uniqueKey,
-          Body: optimizedBuffer,
-          ContentType: contentType,
-        }),
-        { abortSignal: controller.signal }
-      );
-      clearTimeout(timeoutId);
-    } catch (s3Err) {
-      logger.warn('[StorageService] Subida a S3 falló o timeout, usando copia local en disco', { error: String(s3Err) });
+        if (supaRes.ok) {
+          const publicUrl = `${ENV.SUPABASE_URL}/storage/v1/object/public/${supaBucket}/${uniqueKey}`;
+          return {
+            key: uniqueKey,
+            url: publicUrl,
+            size: optimizedBuffer.length,
+          };
+        }
+        const errTxt = await supaRes.text().catch(() => '');
+        logger.warn('[StorageService] Subida a Supabase Storage devolvió error, aplicando fallback', {
+          status: supaRes.status,
+          body: errTxt.slice(0, 200),
+        });
+      } catch (supaErr) {
+        logger.warn('[StorageService] Error de red al subir a Supabase Storage, aplicando fallback', {
+          error: String(supaErr),
+        });
+      }
+    }
+
+    // Intentar subida a SeaweedFS S3 (servidor local) si está configurado
+    if (ENV.S3_ACCESS_KEY && ENV.S3_SECRET_KEY) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2000);
+
+        await this.s3Client.send(
+          new PutObjectCommand({
+            Bucket: this.bucket,
+            Key: uniqueKey,
+            Body: optimizedBuffer,
+            ContentType: contentType,
+          }),
+          { abortSignal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+      } catch (s3Err) {
+        logger.warn('[StorageService] Subida a S3 falló o timeout, usando copia local en disco', { error: String(s3Err) });
+      }
     }
 
     const baseUrl = process.env.NODE_ENV === 'test'
@@ -149,20 +187,37 @@ export class StorageService {
       }
     }
 
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1500);
+    if (ENV.SUPABASE_URL && ENV.SUPABASE_SERVICE_ROLE_KEY) {
+      try {
+        const supaBucket = ENV.SUPABASE_STORAGE_BUCKET || this.bucket;
+        await fetch(`${ENV.SUPABASE_URL}/storage/v1/object/${supaBucket}/${key}`, {
+          method: 'DELETE',
+          headers: {
+            Authorization: `Bearer ${ENV.SUPABASE_SERVICE_ROLE_KEY}`,
+            apikey: ENV.SUPABASE_SERVICE_ROLE_KEY,
+          },
+        });
+      } catch {
+        // Silent error on Supabase delete
+      }
+    }
 
-      await this.s3Client.send(
-        new DeleteObjectCommand({
-          Bucket: this.bucket,
-          Key: key,
-        }),
-        { abortSignal: controller.signal }
-      );
-      clearTimeout(timeoutId);
-    } catch {
-      // Silent error on remote delete
+    if (ENV.S3_ACCESS_KEY && ENV.S3_SECRET_KEY) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 1500);
+
+        await this.s3Client.send(
+          new DeleteObjectCommand({
+            Bucket: this.bucket,
+            Key: key,
+          }),
+          { abortSignal: controller.signal }
+        );
+        clearTimeout(timeoutId);
+      } catch {
+        // Silent error on remote delete
+      }
     }
   }
 }

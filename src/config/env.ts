@@ -35,5 +35,10 @@ export const ENV = {
   S3_BUCKET_PROFILE_IMAGES: process.env.S3_BUCKET_PROFILE_IMAGES || 'profile-images',
   S3_PUBLIC_URL: process.env.S3_PUBLIC_URL || 'http://localhost:9000',
   MERCADOPAGO_ACCESS_TOKEN: process.env.MERCADOPAGO_ACCESS_TOKEN || process.env.MP_ACCESS_TOKEN || '',
+  MERCADOPAGO_PUBLIC_KEY: process.env.MERCADOPAGO_PUBLIC_KEY || '',
   MERCADOPAGO_DONATION_ALIAS: process.env.MERCADOPAGO_DONATION_ALIAS || 'jugadorlibre.mp',
+  SUPABASE_URL: (process.env.SUPABASE_URL || '').replace(/\/$/, ''),
+  SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+  SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET || 'profile-images',
+  CRON_SECRET: process.env.CRON_SECRET || '',
 };

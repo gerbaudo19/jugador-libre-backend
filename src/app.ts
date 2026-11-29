@@ -76,19 +76,38 @@ export function createApp(
         return res.sendFile(localPath);
       }
 
-      // Si no existe en disco local, recuperarlo de SeaweedFS S3
-      try {
-        const s3Url = `${ENV.S3_ENDPOINT}/${ENV.S3_BUCKET_PROFILE_IMAGES}/${filename}`;
-        const s3Res = await fetch(s3Url);
-        if (s3Res.ok) {
-          const buffer = Buffer.from(await s3Res.arrayBuffer());
-          await fs.promises.writeFile(localPath, buffer).catch(() => {});
-          res.setHeader('Content-Type', s3Res.headers.get('content-type') || 'image/webp');
-          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          return res.send(buffer);
+      // Si no existe en disco local, intentar recuperarlo de Supabase Storage
+      if (ENV.SUPABASE_URL) {
+        try {
+          const supaUrl = `${ENV.SUPABASE_URL}/storage/v1/object/public/${ENV.SUPABASE_STORAGE_BUCKET}/${filename}`;
+          const supaRes = await fetch(supaUrl);
+          if (supaRes.ok) {
+            const buffer = Buffer.from(await supaRes.arrayBuffer());
+            await fs.promises.writeFile(localPath, buffer).catch(() => {});
+            res.setHeader('Content-Type', supaRes.headers.get('content-type') || 'image/webp');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            return res.send(buffer);
+          }
+        } catch {
+          // Continuar con S3 local
         }
-      } catch (s3Err) {
-        logger.warn(`[UploadsFallback] No se pudo recuperar ${filename} desde S3`, { error: String(s3Err) });
+      }
+
+      // Si no existe en Supabase ni disco local, recuperarlo de SeaweedFS S3 si está configurado
+      if (ENV.S3_ACCESS_KEY) {
+        try {
+          const s3Url = `${ENV.S3_ENDPOINT}/${ENV.S3_BUCKET_PROFILE_IMAGES}/${filename}`;
+          const s3Res = await fetch(s3Url);
+          if (s3Res.ok) {
+            const buffer = Buffer.from(await s3Res.arrayBuffer());
+            await fs.promises.writeFile(localPath, buffer).catch(() => {});
+            res.setHeader('Content-Type', s3Res.headers.get('content-type') || 'image/webp');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+            return res.send(buffer);
+          }
+        } catch (s3Err) {
+          logger.warn(`[UploadsFallback] No se pudo recuperar ${filename} desde S3`, { error: String(s3Err) });
+        }
       }
 
       return res.status(404).json({ success: false, message: 'Archivo no encontrado' });
