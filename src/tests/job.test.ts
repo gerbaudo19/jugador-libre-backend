@@ -4,7 +4,7 @@ import request from 'supertest';
 import { createApp } from '../app';
 import { MemoryUserRepository } from '../repositories/user.repository';
 import { MemoryScoutRepository } from '../repositories/scout.repository';
-import { MemoryJobRepository } from '../repositories/job.repository';
+import { MemoryJobRepository, PgJobRepository } from '../repositories/job.repository';
 import { AuthService } from '../services/auth.service';
 import { ScoutService } from '../services/scout.service';
 import { JobService } from '../services/job.service';
@@ -273,6 +273,226 @@ describe('🏆 EPIC 04: Publicación y Ciclo de Vida de Convocatorias / Empleos'
       assert.strictEqual(res.body.data.scout.organizationName, 'Club Atlético Boca Juniors');
       assert.strictEqual(res.body.data.scout.scoutType, 'club');
       assert.strictEqual(res.body.data.scout.websiteOrSocial, 'https://bocajuniors.com.ar');
+    });
+  });
+
+  describe('US-4.4: Modalidad Staff y Paridad SQL PostgreSQL (Prevención bind message mismatch)', () => {
+    it('Permite publicar y filtrar una Búsqueda de Staff y Profesionales conservando staffDepartment y cargo', async () => {
+      const res = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Búsqueda de Kinesiólogo Deportivo para Plantel Profesional y Reserva',
+          description:
+            'Se incorpora Kinesiólogo matriculado con disponibilidad de lunes a sábados en predio deportivo y viajes de competencia oficial.',
+          positionSought: 'Kinesiólogo / Fisioterapeuta',
+          minAge: 24,
+          maxAge: 55,
+          preferredFoot: 'Cualquiera',
+          locationCity: 'Buenos Aires',
+          locationState: 'Buenos Aires',
+          locationCountry: 'Argentina',
+          locationAddress: 'Predio Ezeiza, Autopista Riccheri',
+          compensationType: 'sueldo',
+          offerType: 'staff',
+          staffDepartment: 'Departamento Médico y Rendimiento (Cuerpo Médico)',
+          deadline: '2027-02-15',
+        });
+
+      assert.strictEqual(res.status, 201);
+      assert.strictEqual(res.body.success, true);
+      assert.strictEqual(res.body.data.offerType, 'staff');
+      assert.strictEqual(
+        res.body.data.staffDepartment,
+        'Departamento Médico y Rendimiento (Cuerpo Médico)'
+      );
+      assert.strictEqual(res.body.data.positionSought, 'Kinesiólogo / Fisioterapeuta');
+      assert.strictEqual(res.body.data.preferredFoot, 'Cualquiera');
+      assert.strictEqual(res.body.data.locationState, 'Buenos Aires');
+      assert.strictEqual(res.body.data.locationAddress, 'Predio Ezeiza, Autopista Riccheri');
+
+      const staffListRes = await request(app).get(
+        '/api/jobs?offerType=staff&staffDepartment=Cuerpo%20M%C3%A9dico'
+      );
+      assert.strictEqual(staffListRes.status, 200);
+      assert.strictEqual(staffListRes.body.data.length, 1);
+      assert.strictEqual(staffListRes.body.data[0].id, res.body.data.id);
+    });
+
+    it('Mantiene compatibilidad total con Oferta Directa de Club (oferta_club) y Convocatoria de Prueba (prueba)', async () => {
+      const clubOfferRes = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Oferta Directa: Marcador Central Zurdo para Torneo 2027',
+          description:
+            'Buscamos marcador central zurdo con pase libre en mano y experiencia comprobable en torneos federales o reserva.',
+          positionSought: 'Marcador Central',
+          minAge: 19,
+          maxAge: 25,
+          preferredFoot: 'Izquierda',
+          locationCity: 'Córdoba',
+          locationState: 'Córdoba',
+          locationCountry: 'Argentina',
+          locationAddress: 'Predio Deportivo Oficial',
+          compensationType: 'sueldo',
+          offerType: 'oferta_club',
+        });
+
+      assert.strictEqual(clubOfferRes.status, 201);
+      assert.strictEqual(clubOfferRes.body.data.offerType, 'oferta_club');
+      assert.strictEqual(clubOfferRes.body.data.staffDepartment, null);
+
+      const openTrialRes = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Prueba Abierta Juveniles AFA Categorías 2008 a 2011',
+          description:
+            'Jornada de captación abierta en cancha sintética. Presentarse con DNI físico, apto médico vigente y ropa neutra.',
+          positionSought: 'Todas las posiciones (Prueba abierta)',
+          minAge: 14,
+          maxAge: 18,
+          preferredFoot: 'Cualquiera',
+          locationCity: 'Rosario',
+          locationCountry: 'Argentina',
+          locationAddress: 'Ciudad Deportiva',
+          compensationType: 'amateur',
+          offerType: 'prueba',
+        });
+
+      assert.strictEqual(openTrialRes.status, 201);
+      assert.strictEqual(openTrialRes.body.data.offerType, 'prueba');
+      assert.strictEqual(openTrialRes.body.data.staffDepartment, null);
+    });
+
+    it('PgJobRepository valida exactamente la cantidad y orden de parámetros SQL ($1..$N) en create, update y listActive', async () => {
+      const executedQueries: Array<{ sql: string; values: any[] }> = [];
+
+      const mockPool: any = {
+        async query(sql: string, values: any[] = []) {
+          executedQueries.push({ sql, values });
+
+          // Simula la validación estricta del protocolo PostgreSQL (prepared statement bind check)
+          const matches = Array.from(sql.matchAll(/\$(\d+)/g)).map((m) => parseInt(m[1], 10));
+          const uniquePlaceholders = Array.from(new Set(matches)).sort((a, b) => a - b);
+          const expectedCount = uniquePlaceholders.length > 0 ? Math.max(...uniquePlaceholders) : 0;
+
+          assert.strictEqual(
+            values.length,
+            expectedCount,
+            `Desajuste SQL PostgreSQL: bind message supplies ${values.length} parameters, but prepared statement requires ${expectedCount}`
+          );
+          for (let i = 1; i <= expectedCount; i++) {
+            assert.ok(
+              uniquePlaceholders.includes(i),
+              `Falta el placeholder $${i} en la consulta SQL`
+            );
+          }
+
+          if (/INSERT\s+INTO\s+job_offers/i.test(sql)) {
+            const colsMatch = sql.match(/INSERT\s+INTO\s+job_offers\s*\(([\s\S]*?)\)\s*VALUES\s*\(([\s\S]*?)\)/i);
+            assert.ok(colsMatch, 'Estructura INSERT INTO job_offers inválida');
+            const cols = colsMatch[1].split(',').map((c) => c.trim()).filter(Boolean);
+            const vals = colsMatch[2].split(',').map((v) => v.trim()).filter(Boolean);
+            assert.strictEqual(
+              cols.length,
+              vals.length,
+              `Cantidad de columnas (${cols.length}) distinta a cantidad de valores (${vals.length})`
+            );
+
+            // Construye fila simulada mapeando cada columna con su parámetro real
+            const row: Record<string, any> = {
+              id: 'job-pg-test-1',
+              created_at: new Date(),
+              updated_at: new Date(),
+            };
+            cols.forEach((col, idx) => {
+              const token = vals[idx];
+              if (token.startsWith('$')) {
+                const paramIdx = parseInt(token.slice(1), 10) - 1;
+                row[col] = values[paramIdx];
+              } else {
+                row[col] = token.replace(/^'|'$/g, '');
+              }
+            });
+            return { rows: [row] };
+          }
+
+          if (/SELECT\s+\*\s+FROM\s+job_offers\s+WHERE\s+id/i.test(sql)) {
+            return { rows: [{ id: values[0], scout_id: 'scout-1', status: 'active' }] };
+          }
+
+          if (/SELECT\s+COUNT/i.test(sql)) {
+            return { rows: [{ count: 1 }] };
+          }
+
+          return { rows: [{ id: values[values.length - 1] || 'job-pg-test-1' }] };
+        },
+      };
+
+      const pgRepo = new PgJobRepository(mockPool);
+
+      // 1. Crear búsqueda de Staff
+      const createdStaff = await pgRepo.create('scout-uuid-1', {
+        title: 'Búsqueda de Utilero para Primera División',
+        description: 'Experiencia comprobable en utilería profesional y logística de viajes.',
+        positionSought: 'Utilero / Encargado de Material',
+        minAge: 25,
+        maxAge: 58,
+        preferredFoot: 'Cualquiera',
+        locationCity: 'Avellaneda',
+        locationState: 'Buenos Aires',
+        locationCountry: 'Argentina',
+        locationAddress: 'Estadio Principal',
+        compensationType: 'sueldo',
+        offerType: 'staff',
+        staffDepartment: 'Logística y Soporte Operativo',
+        deadline: '2027-01-20',
+      });
+
+      assert.strictEqual(createdStaff.scout_id, 'scout-uuid-1');
+      assert.strictEqual(createdStaff.offer_type, 'staff');
+      assert.strictEqual(createdStaff.staff_department, 'Logística y Soporte Operativo');
+      assert.strictEqual(createdStaff.position_sought, 'Utilero / Encargado de Material');
+      assert.strictEqual(createdStaff.status, 'active');
+      assert.strictEqual(createdStaff.deadline, '2027-01-20');
+
+      // 2. Crear oferta de jugador sin campos de staff
+      const createdPlayerJob = await pgRepo.create('scout-uuid-1', {
+        title: 'Búsqueda de Arquero Categoría 2006',
+        description: 'Arquero de más de 1.85m con buen juego aéreo.',
+        positionSought: 'Arquero',
+        minAge: 18,
+        maxAge: 21,
+        preferredFoot: 'Derecha',
+        locationCity: 'La Plata',
+        locationCountry: 'Argentina',
+        compensationType: 'viaticos',
+        offerType: 'oferta_club',
+      });
+      assert.strictEqual(createdPlayerJob.offer_type, 'oferta_club');
+      assert.strictEqual(createdPlayerJob.staff_department, null);
+      assert.strictEqual(createdPlayerJob.deadline, null);
+
+      // 3. Actualizar oferta verificando paridad de parámetros en UPDATE
+      const updated = await pgRepo.update('job-pg-test-1', {
+        title: 'Búsqueda de Utilero Principal',
+        staffDepartment: 'Logística y Soporte Operativo',
+        status: 'paused',
+      });
+      assert.ok(updated);
+      assert.strictEqual(updated.id, 'job-pg-test-1');
+
+      // 4. Listar activas filtrando por offerType='staff' y staffDepartment
+      const activeList = await pgRepo.listActive({
+        offerType: 'staff',
+        staffDepartment: 'Logística',
+        city: 'Avellaneda',
+        country: 'Argentina',
+      });
+      assert.strictEqual(activeList.total, 1);
+      assert.ok(executedQueries.length >= 5);
     });
   });
 });

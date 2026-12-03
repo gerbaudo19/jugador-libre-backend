@@ -24,6 +24,15 @@ export const jobOfferTypeEnum = z.enum(['prueba', 'oferta_club', 'staff'], {
   }),
 });
 
+export const applicationActionTypeEnum = z.enum(
+  ['in_app', 'google_form', 'whatsapp', 'email', 'in_person'],
+  {
+    errorMap: () => ({
+      message: 'Modalidad de postulación no válida',
+    }),
+  }
+);
+
 export const createJobOfferSchema = z
   .object({
     title: z
@@ -76,6 +85,17 @@ export const createJobOfferSchema = z
       .nullable(),
     compensationType: compensationTypeEnum,
     offerType: jobOfferTypeEnum.optional(),
+    staffDepartment: z
+      .string()
+      .trim()
+      .max(100, { message: 'El departamento de staff no puede superar los 100 caracteres' })
+      .optional()
+      .nullable(),
+    applicationType: applicationActionTypeEnum.optional(),
+    applicationUrl: z.string().trim().max(2048).optional().nullable(),
+    contactWhatsapp: z.string().trim().max(60).optional().nullable(),
+    contactEmail: z.string().trim().max(120).optional().nullable(),
+    flyerImageUrl: z.string().trim().max(2048).optional().nullable(),
     deadline: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha límite debe tener formato AAAA-MM-DD' })
@@ -100,6 +120,12 @@ export const updateJobOfferSchema = z.object({
   locationAddress: z.string().trim().max(255).optional().nullable(),
   compensationType: compensationTypeEnum.optional(),
   offerType: jobOfferTypeEnum.optional(),
+  staffDepartment: z.string().trim().max(100).optional().nullable(),
+  applicationType: applicationActionTypeEnum.optional(),
+  applicationUrl: z.string().trim().max(2048).optional().nullable(),
+  contactWhatsapp: z.string().trim().max(60).optional().nullable(),
+  contactEmail: z.string().trim().max(120).optional().nullable(),
+  flyerImageUrl: z.string().trim().max(2048).optional().nullable(),
   status: jobOfferStatusEnum.optional(),
   deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
 });

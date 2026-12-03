@@ -14,19 +14,40 @@ import { getDbPool } from '../db/db';
 const STAFF_KEYWORDS = [
   'director técnico',
   'director tecnico',
+  'entrenador principal',
   'ayudante de campo',
+  'segundo entrenador',
   'preparador físico',
   'preparador fisico',
   'entrenador de arqueros',
   'analista de video',
+  'analista táctico',
+  'analista tactico',
+  'director deportivo',
+  'coordinador de inferiores',
+  'coordinador de divisiones inferiores',
+  'médico deportólogo',
+  'medico deportologo',
+  'traumatólogo',
   'kinesiólogo',
   'kinesiologo',
   'fisioterapeuta',
   'nutricionista',
   'psicólogo deportivo',
   'psicologo deportivo',
+  'masajista',
   'utilero',
-  'coordinador de inferiores',
+  'delegado de campo',
+  'chofer de plantel',
+  'greenkeeper',
+  'mantenimiento de césped',
+  'data scout',
+  'analista de datos',
+  'ojeador',
+  'community manager',
+  'jefe de prensa',
+  'gerente de marketing',
+  'abogado deportivo',
 ];
 
 export function resolveJobOfferType(
@@ -138,6 +159,12 @@ export class MemoryJobRepository implements IJobRepository {
       location_address: data.locationAddress !== undefined ? data.locationAddress : job.location_address,
       compensation_type: data.compensationType !== undefined ? data.compensationType : job.compensation_type,
       offer_type: data.offerType !== undefined ? data.offerType : job.offer_type,
+      staff_department: data.staffDepartment !== undefined ? data.staffDepartment : job.staff_department,
+      application_type: data.applicationType !== undefined ? data.applicationType : job.application_type,
+      application_url: data.applicationUrl !== undefined ? data.applicationUrl : job.application_url,
+      contact_whatsapp: data.contactWhatsapp !== undefined ? data.contactWhatsapp : job.contact_whatsapp,
+      contact_email: data.contactEmail !== undefined ? data.contactEmail : job.contact_email,
+      flyer_image_url: data.flyerImageUrl !== undefined ? data.flyerImageUrl : job.flyer_image_url,
       status: data.status !== undefined ? data.status : job.status,
       deadline: data.deadline !== undefined ? data.deadline : job.deadline,
       updated_at: new Date(),
@@ -251,7 +278,7 @@ export class MemoryJobRepository implements IJobRepository {
           }
         }
 
-    if (filters?.position) {
+        if (filters?.position) {
           const filterPos = filters.position.toLowerCase();
           const jobPos = withScout.position_sought.toLowerCase();
           const isAllPositions = jobPos.includes('todas');
@@ -345,12 +372,36 @@ export class PgJobRepository implements IJobRepository {
         : posLower.includes('prueba abierta')
         ? 'prueba'
         : 'oferta_club');
+    const resolvedStaffDepartment =
+      resolvedType === 'staff' ? data.staffDepartment || null : data.staffDepartment || null;
+
     const query = `
       INSERT INTO job_offers (
-        scout_id, title, description, position_sought, min_age, max_age,
-        preferred_foot, location_city, location_country, location_state, location_address, compensation_type,
-        offer_type, status, deadline
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'active', $14)
+        scout_id,
+        title,
+        description,
+        position_sought,
+        min_age,
+        max_age,
+        preferred_foot,
+        location_city,
+        location_country,
+        location_state,
+        location_address,
+        compensation_type,
+        offer_type,
+        staff_department,
+        application_type,
+        application_url,
+        contact_whatsapp,
+        contact_email,
+        flyer_image_url,
+        status,
+        deadline
+      ) VALUES (
+        $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+        $11, $12, $13, $14, $15, $16, $17, $18, $19, 'active', $20
+      )
       RETURNING *
     `;
     const values = [
@@ -367,8 +418,13 @@ export class PgJobRepository implements IJobRepository {
       data.locationAddress || null,
       data.compensationType,
       resolvedType,
+      resolvedStaffDepartment,
+      data.applicationType || 'in_app',
+      data.applicationUrl || null,
+      data.contactWhatsapp || null,
+      data.contactEmail || null,
+      data.flyerImageUrl || null,
       data.deadline || null,
-      data.staffDepartment || null,
     ];
     const res = await this.pool.query(query, values);
     return res.rows[0];
@@ -392,10 +448,16 @@ export class PgJobRepository implements IJobRepository {
         location_address = COALESCE($10, location_address),
         compensation_type = COALESCE($11, compensation_type),
         offer_type = COALESCE($12, offer_type),
-        status = COALESCE($13, status),
-        deadline = COALESCE($14, deadline),
+        staff_department = COALESCE($13, staff_department),
+        application_type = COALESCE($14, application_type),
+        application_url = COALESCE($15, application_url),
+        contact_whatsapp = COALESCE($16, contact_whatsapp),
+        contact_email = COALESCE($17, contact_email),
+        flyer_image_url = COALESCE($18, flyer_image_url),
+        status = COALESCE($19, status),
+        deadline = COALESCE($20, deadline),
         updated_at = NOW()
-      WHERE id = $15
+      WHERE id = $21
       RETURNING *
     `;
     const values = [
@@ -411,9 +473,14 @@ export class PgJobRepository implements IJobRepository {
       data.locationAddress !== undefined ? data.locationAddress : null,
       data.compensationType !== undefined ? data.compensationType : null,
       data.offerType !== undefined ? data.offerType : null,
+      data.staffDepartment !== undefined ? data.staffDepartment : null,
+      data.applicationType !== undefined ? data.applicationType : null,
+      data.applicationUrl !== undefined ? data.applicationUrl : null,
+      data.contactWhatsapp !== undefined ? data.contactWhatsapp : null,
+      data.contactEmail !== undefined ? data.contactEmail : null,
+      data.flyerImageUrl !== undefined ? data.flyerImageUrl : null,
       data.status !== undefined ? data.status : null,
       data.deadline !== undefined ? data.deadline : null,
-      data.staffDepartment !== undefined ? data.staffDepartment : null,
       id,
     ];
     const res = await this.pool.query(query, values);
@@ -513,6 +580,14 @@ export class PgJobRepository implements IJobRepository {
         `COALESCE(j.offer_type, CASE WHEN j.position_sought ILIKE '%director técnico%' OR j.position_sought ILIKE '%preparador físico%' OR j.position_sought ILIKE '%analista de video%' OR j.position_sought ILIKE '%kinesiólogo%' OR j.position_sought ILIKE '%utilero%' OR j.position_sought ILIKE '%entrenador de arqueros%' OR j.position_sought ILIKE '%ayudante de campo%' THEN 'staff' WHEN s.organization_name = 'Jugador Libre Oficial' OR j.position_sought ILIKE '%prueba abierta%' OR j.description ILIKE '%RADAR DE PRUEBAS%' THEN 'prueba' ELSE 'oferta_club' END) = $${idx++}`
       );
       values.push(filters.offerType);
+    }
+
+    if (filters?.staffDepartment && filters.staffDepartment.trim().length > 0) {
+      where.push(
+        `(COALESCE(j.staff_department, '') ILIKE $${idx} OR j.position_sought ILIKE $${idx} OR j.description ILIKE $${idx})`
+      );
+      values.push(`%${filters.staffDepartment.trim()}%`);
+      idx++;
     }
 
     if (filters?.position) {
