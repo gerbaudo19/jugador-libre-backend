@@ -38,6 +38,43 @@ export class StorageService {
     inputBuffer: Buffer,
     mimetype: string
   ): Promise<{ key: string; url: string; size: number }> {
+    return this.optimizeAndStoreImage(inputBuffer, mimetype, {
+      prefix: 'avatar',
+      width: 256,
+      height: 256,
+      fit: 'cover',
+      quality: 75,
+    });
+  }
+
+  /**
+   * Validates and optimizes an official club trial/job flyer to WebP (max 1200x1600)
+   * using Supabase Storage with local fallback.
+   */
+  async uploadJobFlyer(
+    inputBuffer: Buffer,
+    mimetype: string
+  ): Promise<{ key: string; url: string; size: number }> {
+    return this.optimizeAndStoreImage(inputBuffer, mimetype, {
+      prefix: 'flyer',
+      width: 1200,
+      height: 1600,
+      fit: 'inside',
+      quality: 82,
+    });
+  }
+
+  private async optimizeAndStoreImage(
+    inputBuffer: Buffer,
+    mimetype: string,
+    opts: {
+      prefix: string;
+      width: number;
+      height: number;
+      fit: 'cover' | 'inside';
+      quality: number;
+    }
+  ): Promise<{ key: string; url: string; size: number }> {
     const allowedMimes = ['image/jpeg', 'image/png', 'image/webp'];
     const normMime = mimetype.toLowerCase();
     if (!allowedMimes.includes(normMime)) {
@@ -67,12 +104,13 @@ export class StorageService {
       const sharpFunc = sharpModule.default || sharpModule;
       optimizedBuffer = await sharpFunc(inputBuffer)
         .rotate()
-        .resize(256, 256, {
-          fit: 'cover',
+        .resize(opts.width, opts.height, {
+          fit: opts.fit,
           position: 'center',
+          withoutEnlargement: opts.fit === 'inside',
         })
         .webp({
-          quality: 75,
+          quality: opts.quality,
           effort: 6,
         })
         .toBuffer();
@@ -84,7 +122,7 @@ export class StorageService {
       );
     }
 
-    const uniqueKey = `avatar-${crypto.randomUUID()}.${extension}`;
+    const uniqueKey = `${opts.prefix}-${crypto.randomUUID()}.${extension}`;
 
     // Siempre guardar en disco local para acceso inmediato de alta velocidad
     const localFilePath = path.join(this.localUploadsDir, uniqueKey);

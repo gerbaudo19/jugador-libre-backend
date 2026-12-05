@@ -33,6 +33,47 @@ export const applicationActionTypeEnum = z.enum(
   }
 );
 
+const optionalHttpUrlSchema = z
+  .preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z
+      .string()
+      .trim()
+      .max(2048, { message: 'La URL no puede superar los 2048 caracteres' })
+      .refine((val) => /^https?:\/\/.+/i.test(val), {
+        message: 'La URL debe comenzar con http:// o https://',
+      })
+      .optional()
+      .nullable()
+  );
+
+const optionalEmailSchema = z
+  .preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z
+      .string()
+      .trim()
+      .max(120, { message: 'El correo no puede superar los 120 caracteres' })
+      .email({ message: 'Debe ingresar un correo electrónico válido' })
+      .optional()
+      .nullable()
+  );
+
+const optionalShortTextSchema = (maxLen: number) =>
+  z.preprocess(
+    (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+    z.string().trim().max(maxLen).optional().nullable()
+  );
+
+const optionalDeadlineSchema = z.preprocess(
+  (val) => (typeof val === 'string' && val.trim() === '' ? null : val),
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha límite debe tener formato AAAA-MM-DD' })
+    .optional()
+    .nullable()
+);
+
 export const createJobOfferSchema = z
   .object({
     title: z
@@ -71,61 +112,53 @@ export const createJobOfferSchema = z
       .trim()
       .min(2, { message: 'El país debe tener al menos 2 caracteres' })
       .max(150, { message: 'El país no puede superar los 150 caracteres' }),
-    locationState: z
-      .string()
-      .trim()
-      .max(150, { message: 'La provincia no puede superar los 150 caracteres' })
-      .optional()
-      .nullable(),
-    locationAddress: z
-      .string()
-      .trim()
-      .max(255, { message: 'La dirección o predio no puede superar los 255 caracteres' })
-      .optional()
-      .nullable(),
+    locationState: optionalShortTextSchema(150),
+    locationAddress: optionalShortTextSchema(255),
     compensationType: compensationTypeEnum,
     offerType: jobOfferTypeEnum.optional(),
-    staffDepartment: z
-      .string()
-      .trim()
-      .max(100, { message: 'El departamento de staff no puede superar los 100 caracteres' })
-      .optional()
-      .nullable(),
+    staffDepartment: optionalShortTextSchema(100),
     applicationType: applicationActionTypeEnum.optional(),
-    applicationUrl: z.string().trim().max(2048).optional().nullable(),
-    contactWhatsapp: z.string().trim().max(60).optional().nullable(),
-    contactEmail: z.string().trim().max(120).optional().nullable(),
-    flyerImageUrl: z.string().trim().max(2048).optional().nullable(),
-    deadline: z
-      .string()
-      .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha límite debe tener formato AAAA-MM-DD' })
-      .optional()
-      .nullable(),
+    applicationUrl: optionalHttpUrlSchema,
+    contactWhatsapp: optionalShortTextSchema(60),
+    contactEmail: optionalEmailSchema,
+    flyerImageUrl: optionalHttpUrlSchema,
+    deadline: optionalDeadlineSchema,
   })
   .refine((data) => data.maxAge >= data.minAge, {
     message: 'La edad máxima debe ser mayor o igual a la edad mínima',
     path: ['maxAge'],
   });
 
-export const updateJobOfferSchema = z.object({
-  title: z.string().trim().min(5).max(120).optional(),
-  description: z.string().trim().min(20).max(4000).optional(),
-  positionSought: z.string().trim().min(2).max(100).optional(),
-  minAge: z.number().int().min(5).max(75).optional(),
-  maxAge: z.number().int().min(5).max(75).optional(),
-  preferredFoot: preferredFootEnum.optional(),
-  locationCity: z.string().trim().min(2).max(150).optional(),
-  locationCountry: z.string().trim().min(2).max(150).optional(),
-  locationState: z.string().trim().max(150).optional().nullable(),
-  locationAddress: z.string().trim().max(255).optional().nullable(),
-  compensationType: compensationTypeEnum.optional(),
-  offerType: jobOfferTypeEnum.optional(),
-  staffDepartment: z.string().trim().max(100).optional().nullable(),
-  applicationType: applicationActionTypeEnum.optional(),
-  applicationUrl: z.string().trim().max(2048).optional().nullable(),
-  contactWhatsapp: z.string().trim().max(60).optional().nullable(),
-  contactEmail: z.string().trim().max(120).optional().nullable(),
-  flyerImageUrl: z.string().trim().max(2048).optional().nullable(),
-  status: jobOfferStatusEnum.optional(),
-  deadline: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-});
+export const updateJobOfferSchema = z
+  .object({
+    title: z.string().trim().min(5).max(120).optional(),
+    description: z.string().trim().min(20).max(4000).optional(),
+    positionSought: z.string().trim().min(2).max(100).optional(),
+    minAge: z.number().int().min(5).max(75).optional(),
+    maxAge: z.number().int().min(5).max(75).optional(),
+    preferredFoot: preferredFootEnum.optional(),
+    locationCity: z.string().trim().min(2).max(150).optional(),
+    locationCountry: z.string().trim().min(2).max(150).optional(),
+    locationState: optionalShortTextSchema(150),
+    locationAddress: optionalShortTextSchema(255),
+    compensationType: compensationTypeEnum.optional(),
+    offerType: jobOfferTypeEnum.optional(),
+    staffDepartment: optionalShortTextSchema(100),
+    applicationType: applicationActionTypeEnum.optional(),
+    applicationUrl: optionalHttpUrlSchema,
+    contactWhatsapp: optionalShortTextSchema(60),
+    contactEmail: optionalEmailSchema,
+    flyerImageUrl: optionalHttpUrlSchema,
+    status: jobOfferStatusEnum.optional(),
+    deadline: optionalDeadlineSchema,
+  })
+  .refine(
+    (data) =>
+      data.minAge === undefined ||
+      data.maxAge === undefined ||
+      data.maxAge >= data.minAge,
+    {
+      message: 'La edad máxima debe ser mayor o igual a la edad mínima',
+      path: ['maxAge'],
+    }
+  );

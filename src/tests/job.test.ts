@@ -494,5 +494,63 @@ describe('🏆 EPIC 04: Publicación y Ciclo de Vida de Convocatorias / Empleos'
       assert.strictEqual(activeList.total, 1);
       assert.ok(executedQueries.length >= 5);
     });
+
+    it('Valida URLs seguras, canales directos (whatsapp/email/google_form/flyer) y edición PUT limpiando campos opcionales', async () => {
+      const invalidUrlRes = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Convocatoria con URL insegura',
+          description: 'Descripción válida de prueba para testear sanitización de URLs.',
+          positionSought: 'Delantero Centro',
+          minAge: 18,
+          maxAge: 23,
+          locationCity: 'Buenos Aires',
+          locationCountry: 'Argentina',
+          compensationType: 'sueldo',
+          applicationType: 'google_form',
+          applicationUrl: 'javascript:alert(1)',
+        });
+      assert.strictEqual(invalidUrlRes.status, 400);
+
+      const createRes = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Prueba Oficial con Flyer y Canales Híbridos',
+          description: 'Convocatoria de club con recepción in_app más WhatsApp, Email y Flyer oficial.',
+          positionSought: 'Volante Mixto',
+          minAge: 17,
+          maxAge: 21,
+          locationCity: 'Rosario',
+          locationCountry: 'Argentina',
+          compensationType: 'viaticos',
+          offerType: 'oferta_club',
+          applicationType: 'in_app',
+          contactWhatsapp: '+5493415551111',
+          contactEmail: 'captacion@clubrosario.com',
+          applicationUrl: 'https://clubrosario.com/pruebas',
+          flyerImageUrl: 'https://clubrosario.com/flyer.webp',
+        });
+
+      assert.strictEqual(createRes.status, 201);
+      assert.strictEqual(createRes.body.data.applicationType, 'in_app');
+      assert.strictEqual(createRes.body.data.contactWhatsapp, '+5493415551111');
+      assert.strictEqual(createRes.body.data.flyerImageUrl, 'https://clubrosario.com/flyer.webp');
+
+      const updateRes = await request(app)
+        .put(`/api/jobs/${createRes.body.data.id}`)
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          applicationType: 'whatsapp',
+          contactEmail: '',
+          applicationUrl: '',
+        });
+
+      assert.strictEqual(updateRes.status, 200);
+      assert.strictEqual(updateRes.body.data.applicationType, 'whatsapp');
+      assert.strictEqual(updateRes.body.data.contactEmail, null);
+      assert.strictEqual(updateRes.body.data.applicationUrl, null);
+    });
   });
 });

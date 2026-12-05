@@ -1,13 +1,16 @@
 import { Response } from 'express';
 import { ZodError } from 'zod';
 import { JobService } from '../services/job.service';
+import { StorageService } from '../services/storage.service';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
 export class JobController {
   private jobService: JobService;
+  private storageService: StorageService;
 
-  constructor(jobService?: JobService) {
+  constructor(jobService?: JobService, storageService?: StorageService) {
     this.jobService = jobService || new JobService();
+    this.storageService = storageService || new StorageService();
   }
 
   private handleError(res: Response, error: any) {
@@ -159,6 +162,30 @@ export class JobController {
         success: true,
         message: 'Convocatoria actualizada con éxito',
         data: updated,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Scout: Upload official trial/vacancy flyer image
+  uploadFlyer = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'No autenticado' });
+      }
+      const file = (req as any).file;
+      if (!file || !file.buffer) {
+        return res.status(400).json({
+          success: false,
+          message: 'Debe seleccionar una imagen (JPEG, PNG o WebP) para el flyer oficial.',
+        });
+      }
+      const uploaded = await this.storageService.uploadJobFlyer(file.buffer, file.mimetype);
+      return res.status(200).json({
+        success: true,
+        message: 'Flyer cargado correctamente',
+        data: uploaded,
       });
     } catch (error) {
       return this.handleError(res, error);
