@@ -1,7 +1,19 @@
-import { Router } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import multer from 'multer';
 import { JobController } from '../controllers/job.controller';
-import { requireAuth, requireRole } from '../middlewares/auth.middleware';
+import { AuthenticatedRequest, requireAuth, requireRole } from '../middlewares/auth.middleware';
+
+function requireSupportOrAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+  const email = (req.user?.email || '').toLowerCase();
+  if (req.user?.role === 'admin' || email.endsWith('@jugadorlibre.com')) {
+    next();
+    return;
+  }
+  res.status(403).json({
+    success: false,
+    message: 'Esta herramienta está habilitada únicamente para cuentas de soporte o administración.',
+  });
+}
 
 const uploadFlyer = multer({
   storage: multer.memoryStorage(),
@@ -23,7 +35,7 @@ export function createJobRouter(jobController?: JobController): Router {
   // Rutas de administración para clubes y scouts (antes de /:id para evitar colisiones)
   router.get('/my/offers', requireAuth, requireRole('scout', 'admin'), controller.getMyJobs);
   router.post('/flyer', requireAuth, requireRole('scout', 'admin'), uploadFlyer.single('flyer'), controller.uploadFlyer);
-  router.post('/extract-from-flyer', requireAuth, requireRole('admin'), uploadFlyer.single('flyer'), controller.extractFromFlyer);
+  router.post('/extract-from-flyer', requireAuth, requireSupportOrAdmin, uploadFlyer.single('flyer'), controller.extractFromFlyer);
   router.post('/', requireAuth, requireRole('scout', 'admin'), controller.createJob);
   router.patch('/:id/status', requireAuth, requireRole('scout', 'admin'), controller.updateStatus);
   router.put('/:id', requireAuth, requireRole('scout', 'admin'), controller.updateJob);
