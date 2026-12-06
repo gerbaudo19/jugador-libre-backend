@@ -100,6 +100,12 @@ export class MemoryPlayerRepository implements IPlayerRepository {
         linkedin_url: data.linkedinUrl || null,
         website_url: data.websiteUrl || null,
         portfolio_url: data.portfolioUrl || null,
+        instagram_url: data.instagramUrl !== undefined ? data.instagramUrl : (existing.instagram_url ?? null),
+        tiktok_url: data.tiktokUrl !== undefined ? data.tiktokUrl : (existing.tiktok_url ?? null),
+        youtube_url: data.youtubeUrl !== undefined ? data.youtubeUrl : (existing.youtube_url ?? null),
+        x_url: data.xUrl !== undefined ? data.xUrl : (existing.x_url ?? null),
+        stats_profile_url:
+          data.statsProfileUrl !== undefined ? data.statsProfileUrl : (existing.stats_profile_url ?? null),
         is_active_search: data.isActiveSearch ?? true,
         consent_directory_visibility: data.consentDirectoryVisibility ?? existing.consent_directory_visibility ?? true,
         consent_club_notifications: data.consentClubNotifications ?? existing.consent_club_notifications ?? true,
@@ -142,6 +148,11 @@ export class MemoryPlayerRepository implements IPlayerRepository {
       linkedin_url: data.linkedinUrl || null,
       website_url: data.websiteUrl || null,
       portfolio_url: data.portfolioUrl || null,
+      instagram_url: data.instagramUrl || null,
+      tiktok_url: data.tiktokUrl || null,
+      youtube_url: data.youtubeUrl || null,
+      x_url: data.xUrl || null,
+      stats_profile_url: data.statsProfileUrl || null,
       is_active_search: data.isActiveSearch ?? true,
       consent_directory_visibility: data.consentDirectoryVisibility ?? true,
       consent_club_notifications: data.consentClubNotifications ?? true,
@@ -429,6 +440,7 @@ export class PgPlayerRepository implements IPlayerRepository {
         current_state, current_address,
         staff_department, licenses_credentials, tools_software,
         linkedin_url, website_url, portfolio_url,
+        instagram_url, tiktok_url, youtube_url, x_url, stats_profile_url,
         consent_updated_at, updated_at
       )
       VALUES (
@@ -440,6 +452,7 @@ export class PgPlayerRepository implements IPlayerRepository {
         $25, $26,
         $27, $28, $29,
         $30, $31, $32,
+        $33, $34, $35, $36, $37,
         NOW(), NOW()
       )
       ON CONFLICT (user_id) DO UPDATE SET
@@ -466,6 +479,11 @@ export class PgPlayerRepository implements IPlayerRepository {
         linkedin_url = EXCLUDED.linkedin_url,
         website_url = EXCLUDED.website_url,
         portfolio_url = EXCLUDED.portfolio_url,
+        instagram_url = EXCLUDED.instagram_url,
+        tiktok_url = EXCLUDED.tiktok_url,
+        youtube_url = EXCLUDED.youtube_url,
+        x_url = EXCLUDED.x_url,
+        stats_profile_url = EXCLUDED.stats_profile_url,
         is_active_search = EXCLUDED.is_active_search,
         consent_directory_visibility = EXCLUDED.consent_directory_visibility,
         consent_club_notifications = EXCLUDED.consent_club_notifications,
@@ -511,6 +529,11 @@ export class PgPlayerRepository implements IPlayerRepository {
       data.linkedinUrl || null,
       data.websiteUrl || null,
       data.portfolioUrl || null,
+      data.instagramUrl || null,
+      data.tiktokUrl || null,
+      data.youtubeUrl || null,
+      data.xUrl || null,
+      data.statsProfileUrl || null,
     ];
     const res = await this.pool.query(query, values);
     return res.rows[0];

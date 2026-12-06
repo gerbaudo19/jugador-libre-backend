@@ -420,4 +420,100 @@ describe('🏆 EPIC 02: Ficha Técnica Digital del Jugador (CV sin Archivos)', (
       assert.strictEqual(publicRes.body.data.experiences.length, 1);
     });
   });
+
+  describe('DT-25: Redes Sociales y Perfiles Deportivos Externos con Privacidad Sub-18', () => {
+    it('Valida enlaces https:// permitidos, rechaza http/javascript/acortadores y oculta redes personales en menores Sub-18 a anónimos', async () => {
+      // 1. Rechaza URL insegura (http:// o dominio no permitido)
+      const invalidRes = await request(app)
+        .put('/api/players/me')
+        .set('Authorization', `Bearer ${playerToken}`)
+        .send({
+          firstName: 'Thiago',
+          lastName: 'Almada',
+          birthDate: '2001-04-26',
+          primaryPosition: 'Enganche / Mediapunta',
+          preferredFoot: 'Derecha',
+          heightCm: 171,
+          weightKg: 62,
+          nationality: 'Argentina',
+          currentCity: 'Buenos Aires',
+          currentCountry: 'Argentina',
+          instagramUrl: 'http://instagram.com/inseguro',
+        });
+      assert.strictEqual(invalidRes.status, 400);
+
+      // 2. Rechaza acortadores
+      const shortenerRes = await request(app)
+        .put('/api/players/me')
+        .set('Authorization', `Bearer ${playerToken}`)
+        .send({
+          firstName: 'Thiago',
+          lastName: 'Almada',
+          birthDate: '2001-04-26',
+          primaryPosition: 'Enganche / Mediapunta',
+          preferredFoot: 'Derecha',
+          heightCm: 171,
+          weightKg: 62,
+          nationality: 'Argentina',
+          currentCity: 'Buenos Aires',
+          currentCountry: 'Argentina',
+          statsProfileUrl: 'https://bit.ly/fake',
+        });
+      assert.strictEqual(shortenerRes.status, 400);
+
+      // 3. Guarda enlaces válidos en futbolista menor de 18 años con consentimiento parental
+      const minorYear = new Date().getFullYear() - 16;
+      const validMinorRes = await request(app)
+        .put('/api/players/me')
+        .set('Authorization', `Bearer ${playerToken}`)
+        .send({
+          firstName: 'Mateo',
+          lastName: 'Juvenil',
+          birthDate: `${minorYear}-05-10`,
+          primaryPosition: 'Delantero Centro',
+          preferredFoot: 'Derecha',
+          heightCm: 174,
+          weightKg: 66,
+          nationality: 'Argentina',
+          currentCity: 'Rosario',
+          currentCountry: 'Argentina',
+          guardianConsent: true,
+          guardianName: 'Carlos Juvenil',
+          guardianDni: '28123456',
+          guardianRelationship: 'Padre',
+          instagramUrl: 'https://www.instagram.com/mateo.futbol',
+          tiktokUrl: 'https://www.tiktok.com/@mateo.futbol',
+          youtubeUrl: 'https://www.youtube.com/@mateohighlights',
+          xUrl: 'https://x.com/mateofutbol',
+          statsProfileUrl: 'https://www.transfermarkt.com.ar/mateo/profil/spieler/12345',
+        });
+      assert.strictEqual(validMinorRes.status, 200);
+      const pId = validMinorRes.body.data.id;
+
+      // 4. Visitante anónimo NO ve redes personales (Instagram, TikTok, X) del menor Sub-18
+      const anonRes = await request(app).get(`/api/players/profile/${pId}`);
+      assert.strictEqual(anonRes.status, 200);
+      assert.strictEqual(anonRes.body.data.instagram_url, null);
+      assert.strictEqual(anonRes.body.data.tiktok_url, null);
+      assert.strictEqual(anonRes.body.data.x_url, null);
+      assert.strictEqual(
+        anonRes.body.data.youtube_url,
+        'https://www.youtube.com/@mateohighlights'
+      );
+      assert.strictEqual(
+        anonRes.body.data.stats_profile_url,
+        'https://www.transfermarkt.com.ar/mateo/profil/spieler/12345'
+      );
+
+      // 5. El dueño sí ve sus propios enlaces
+      const ownerRes = await request(app)
+        .get('/api/players/me')
+        .set('Authorization', `Bearer ${playerToken}`);
+      assert.strictEqual(ownerRes.status, 200);
+      assert.strictEqual(
+        ownerRes.body.data.instagram_url,
+        'https://www.instagram.com/mateo.futbol'
+      );
+    });
+  });
 });

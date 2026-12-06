@@ -201,11 +201,21 @@ export class PlayerService {
       });
     }
 
+    // Control de acceso a redes personales para menores Sub-18 (oculto para visitantes anónimos)
+    const isUnder18 = complete.age < 18;
+    const canViewPersonalSocial = !isUnder18 || canViewContact;
+    const canViewSportsLinks = !isUnder18 || Boolean(complete.guardian_name || canViewContact);
+
     return {
       ...complete,
       can_view_contact: canViewContact,
       phone_whatsapp: canViewContact ? complete.phone_whatsapp : null,
       guardian_dni: isOwner || isAdmin ? complete.guardian_dni : null,
+      instagram_url: canViewPersonalSocial ? (complete.instagram_url || null) : null,
+      tiktok_url: canViewPersonalSocial ? (complete.tiktok_url || null) : null,
+      x_url: canViewPersonalSocial ? (complete.x_url || null) : null,
+      youtube_url: canViewSportsLinks ? (complete.youtube_url || null) : null,
+      stats_profile_url: canViewSportsLinks ? (complete.stats_profile_url || null) : null,
     };
   }
 
@@ -393,6 +403,11 @@ export class PlayerService {
         linkedin_url: profile.linkedin_url || null,
         website_url: profile.website_url || null,
         portfolio_url: profile.portfolio_url || null,
+        instagram_url: age >= 18 || canViewContact ? (profile.instagram_url || null) : null,
+        tiktok_url: age >= 18 || canViewContact ? (profile.tiktok_url || null) : null,
+        x_url: age >= 18 || canViewContact ? (profile.x_url || null) : null,
+        youtube_url: age >= 18 || Boolean(profile.guardian_name || canViewContact) ? (profile.youtube_url || null) : null,
+        stats_profile_url: age >= 18 || Boolean(profile.guardian_name || canViewContact) ? (profile.stats_profile_url || null) : null,
       };
 
       filtered.push(item);

@@ -27,6 +27,47 @@ export function containsSensitiveMedicalData(text?: string | null): boolean {
   return SENSITIVE_MEDICAL_PATTERNS.some((regex) => regex.test(text));
 }
 
+const BLOCKED_URL_SHORTENERS = new Set([
+  'bit.ly',
+  'tinyurl.com',
+  't.co',
+  'goo.gl',
+  'ow.ly',
+  'is.gd',
+  'cutt.ly',
+  'rb.gy',
+]);
+
+function createSafeSocialUrlSchema(allowedHosts: string[], fieldLabel: string) {
+  return z
+    .string()
+    .trim()
+    .max(255, { message: `${fieldLabel} no puede superar los 255 caracteres` })
+    .optional()
+    .nullable()
+    .transform((val) => {
+      if (!val || !val.trim()) return null;
+      return val.trim();
+    })
+    .refine(
+      (val) => {
+        if (!val) return true;
+        try {
+          const parsed = new URL(val);
+          if (parsed.protocol !== 'https:') return false;
+          const host = parsed.hostname.toLowerCase();
+          if (BLOCKED_URL_SHORTENERS.has(host)) return false;
+          return allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+        } catch {
+          return false;
+        }
+      },
+      {
+        message: `${fieldLabel} debe ser un enlace https:// válido (${allowedHosts[0]})`,
+      }
+    );
+}
+
 export const savePlayerProfileSchema = z
   .object({
     firstName: z.string().trim().min(2, { message: 'El nombre debe tener al menos 2 caracteres' }),
@@ -71,6 +112,24 @@ export const savePlayerProfileSchema = z
     linkedinUrl: z.string().trim().max(255).optional().nullable(),
     websiteUrl: z.string().trim().max(255).optional().nullable(),
     portfolioUrl: z.string().trim().max(255).optional().nullable(),
+    instagramUrl: createSafeSocialUrlSchema(['instagram.com'], 'Instagram'),
+    tiktokUrl: createSafeSocialUrlSchema(['tiktok.com'], 'TikTok'),
+    youtubeUrl: createSafeSocialUrlSchema(['youtube.com', 'youtu.be'], 'YouTube'),
+    xUrl: createSafeSocialUrlSchema(['x.com', 'twitter.com'], 'X (Twitter)'),
+    statsProfileUrl: createSafeSocialUrlSchema(
+      [
+        'transfermarkt.com',
+        'transfermarkt.com.ar',
+        'transfermarkt.es',
+        'soccerway.com',
+        'besoccer.com',
+        'bdfutbol.com',
+        'ceroacero.es',
+        'flashscore.com',
+        'sofascore.com',
+      ],
+      'Perfil estadístico (Transfermarkt / Soccerway / BeSoccer)'
+    ),
     nationality: z.string().trim().min(2, { message: 'La nacionalidad es requerida' }),
     currentCity: z.string().trim().optional().transform((v) => (v && v.length >= 2 ? v : 'A especificar')),
     currentState: z.string().trim().max(120).optional().nullable(),
