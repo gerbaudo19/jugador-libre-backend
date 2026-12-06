@@ -117,6 +117,14 @@ export function createApp(
   app.use('/uploads', express.static(uploadsDir));
 
   // Rutas base
+  app.get('/robots.txt', (_req: Request, res: Response) => {
+    res
+      .status(200)
+      .type('text/plain; charset=utf-8')
+      .set('Cache-Control', 'public, max-age=86400')
+      .send('User-agent: *\nDisallow: /\n');
+  });
+
   app.get('/api/health', (req: Request, res: Response) => {
     res.json({ status: 'ok', service: 'jugador-libre-backend', timestamp: new Date() });
   });
