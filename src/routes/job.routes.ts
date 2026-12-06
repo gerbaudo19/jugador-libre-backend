@@ -5,7 +5,11 @@ import { AuthenticatedRequest, requireAuth, requireRole } from '../middlewares/a
 
 function requireSupportOrAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const email = (req.user?.email || '').toLowerCase();
-  if (req.user?.role === 'admin' || email.endsWith('@jugadorlibre.com')) {
+  if (
+    req.user?.role === 'admin' ||
+    email === 'soportejugadorlibre@gmail.com' ||
+    email.endsWith('@jugadorlibre.com')
+  ) {
     next();
     return;
   }
