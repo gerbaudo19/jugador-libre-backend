@@ -23,6 +23,7 @@ export function createJobRouter(jobController?: JobController): Router {
   // Rutas de administración para clubes y scouts (antes de /:id para evitar colisiones)
   router.get('/my/offers', requireAuth, requireRole('scout', 'admin'), controller.getMyJobs);
   router.post('/flyer', requireAuth, requireRole('scout', 'admin'), uploadFlyer.single('flyer'), controller.uploadFlyer);
+  router.post('/extract-from-flyer', requireAuth, requireRole('scout', 'admin'), uploadFlyer.single('flyer'), controller.extractFromFlyer);
   router.post('/', requireAuth, requireRole('scout', 'admin'), controller.createJob);
   router.patch('/:id/status', requireAuth, requireRole('scout', 'admin'), controller.updateStatus);
   router.put('/:id', requireAuth, requireRole('scout', 'admin'), controller.updateJob);

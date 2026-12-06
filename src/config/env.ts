@@ -41,4 +41,5 @@ export const ENV = {
   SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
   SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET || 'profile-images',
   CRON_SECRET: process.env.CRON_SECRET || '',
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
 };

@@ -2,6 +2,7 @@ import { Response } from 'express';
 import { ZodError } from 'zod';
 import { JobService } from '../services/job.service';
 import { StorageService } from '../services/storage.service';
+import { extractTrialFromFlyerAndCaption } from '../services/trial-extractor.service';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
 export class JobController {
@@ -186,6 +187,39 @@ export class JobController {
         success: true,
         message: 'Flyer cargado correctamente',
         data: uploaded,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Scout / Admin: Extract structured trial fields from flyer image + Instagram/social caption
+  extractFromFlyer = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({ success: false, message: 'No autenticado' });
+      }
+      const file = (req as any).file;
+      const caption = typeof req.body?.caption === 'string' ? req.body.caption : '';
+      const sourceUrl = typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl.trim() : '';
+
+      const [extracted, uploadedFlyer] = await Promise.all([
+        extractTrialFromFlyerAndCaption({
+          caption,
+          imageBase64: file?.buffer ? file.buffer.toString('base64') : undefined,
+          imageMimeType: file?.mimetype || undefined,
+          sourceUrl: sourceUrl || undefined,
+        }),
+        file?.buffer ? this.storageService.uploadJobFlyer(file.buffer, file.mimetype) : Promise.resolve(null),
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Datos extraídos correctamente',
+        data: {
+          extracted,
+          flyerUrl: uploadedFlyer?.url || null,
+        },
       });
     } catch (error) {
       return this.handleError(res, error);
