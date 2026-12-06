@@ -5,11 +5,13 @@ export interface ExtractedTrialData {
   title: string;
   clubName: string;
   offerType: 'prueba' | 'oferta_club' | 'staff';
+  staffDepartment: string;
   positionSought: string;
   minAge: number;
   maxAge: number;
   preferredFoot: 'Derecha' | 'Izquierda' | 'Ambidiestro' | 'Cualquiera';
   compensationType: 'sueldo' | 'hospedaje' | 'viaticos' | 'amateur';
+  applicationType: 'in_app' | 'whatsapp' | 'email' | 'google_form' | 'in_person';
   locationCity: string;
   locationState: string;
   locationCountry: string;
@@ -30,15 +32,15 @@ export interface ExtractTrialInput {
 }
 
 const KNOWN_CITIES: Array<{ pattern: RegExp; city: string; state: string; country: string }> = [
-  { pattern: /\b(caba|capital federal|palermo|caballito|bajo flores|bajo belgrano|nuñez|nunez|boedo|la boca|mataderos|villa crespo|linier)\b/i, city: 'Buenos Aires', state: 'CABA (Ciudad Autónoma)', country: 'Argentina' },
-  { pattern: /\b(buenos aires|ezeiza|la plata|avellaneda|lanús|lanus|quilmes|banfield|san justo|la matanza|morón|moron|tigre|pilar|san isidro|vicente lópez|lomas|mar del plata|bahía blanca)\b/i, city: 'Buenos Aires', state: 'Buenos Aires (GBA / Interior)', country: 'Argentina' },
+  { pattern: /\b(caba|capital federal|palermo|caballito|bajo flores|bajo belgrano|nuñez|nunez|boedo|la boca|mataderos|villa crespo|linier)\b/i, city: 'Ciudad Autónoma de Buenos Aires', state: 'Ciudad Autónoma de Buenos Aires', country: 'Argentina' },
+  { pattern: /\b(buenos aires|ezeiza|la plata|avellaneda|lanús|lanus|quilmes|banfield|san justo|la matanza|morón|moron|tigre|pilar|san isidro|vicente lópez|lomas|mar del plata|bahía blanca)\b/i, city: 'La Plata', state: 'Buenos Aires', country: 'Argentina' },
   { pattern: /\brosario\b/i, city: 'Rosario', state: 'Santa Fe', country: 'Argentina' },
   { pattern: /\bsanta fe\b/i, city: 'Santa Fe', state: 'Santa Fe', country: 'Argentina' },
   { pattern: /\bc[oó]rdoba\b/i, city: 'Córdoba', state: 'Córdoba', country: 'Argentina' },
   { pattern: /\bmendoza\b/i, city: 'Mendoza', state: 'Mendoza', country: 'Argentina' },
   { pattern: /\btucum[aá]n\b/i, city: 'San Miguel de Tucumán', state: 'Tucumán', country: 'Argentina' },
   { pattern: /\bmontevideo\b/i, city: 'Montevideo', state: 'Montevideo', country: 'Uruguay' },
-  { pattern: /\b(cdmx|ciudad de m[eé]xico|guadalajara|monterrey|puebla|toluca|tijuana|quer[eé]taro)\b/i, city: 'Ciudad de México', state: 'CDMX', country: 'México' },
+  { pattern: /\b(cdmx|ciudad de m[eé]xico|guadalajara|monterrey|puebla|toluca|tijuana|quer[eé]taro)\b/i, city: 'Ciudad de México', state: 'Ciudad de México', country: 'México' },
   { pattern: /\b(madrid|barcelona|valencia|sevilla|m[aá]laga|bilbao)\b/i, city: 'Madrid', state: 'Madrid', country: 'España' },
   { pattern: /\bsantiago\b/i, city: 'Santiago', state: 'Región Metropolitana', country: 'Chile' },
   { pattern: /\bbogot[aá]\b|\bmedell[ií]n\b|\bcali\b/i, city: 'Bogotá', state: 'Cundinamarca', country: 'Colombia' },
@@ -180,6 +182,30 @@ export function extractTrialDeterministically(
   const addrMatch = cleanCaption.match(/(?:predio|direcci[oó]n|sede|av\.|avenida|calle)\s*:?\s*([^\n]{5,90})/i);
   const locationAddress = addrMatch ? addrMatch[1].trim() : '';
 
+  const staffDepartment =
+    offerType === 'staff'
+      ? /kinesi|m[eé]dic|nutri|psic[oó]log/i.test(cleanCaption)
+        ? 'Departamento Médico y Rendimiento (Cuerpo Médico)'
+        : /utiler|delegado|chofer|canchero|greenkeeper/i.test(cleanCaption)
+        ? 'Logística y Soporte Operativo'
+        : /scout|ojeador|visor|data/i.test(cleanCaption)
+        ? 'Captación y Gestión de Talentos (Scouting)'
+        : 'Cuerpo Técnico y Dirección Deportiva'
+      : '';
+
+  const applicationType: ExtractedTrialData['applicationType'] =
+    /forms\.gle|docs\.google\.com\/forms|typeform|jotform|formulario/i.test(
+      `${cleanCaption} ${contact.applicationUrl}`
+    )
+      ? 'google_form'
+      : contact.contactPhone
+      ? 'whatsapp'
+      : contact.contactEmail
+      ? 'email'
+      : offerType === 'prueba' || Boolean(locationAddress)
+      ? 'in_person'
+      : 'in_app';
+
   const titlePrefix =
     offerType === 'staff'
       ? `Búsqueda de ${positionSought}`
@@ -198,11 +224,13 @@ export function extractTrialDeterministically(
     title: rawTitle,
     clubName,
     offerType,
+    staffDepartment,
     positionSought,
     minAge,
     maxAge,
     preferredFoot: 'Cualquiera',
     compensationType,
+    applicationType,
     locationCity: loc.locationCity,
     locationState: loc.locationState,
     locationCountry: loc.locationCountry,
@@ -234,20 +262,22 @@ export async function extractTrialFromFlyerAndCaption(
     try {
       const currentYear = new Date().getFullYear();
       const prompt = `Eres un experto en scouting y convocatorias de fútbol. Analiza la imagen del flyer (si existe) y el texto/caption adjunto de Instagram u otra red.
-Extrae los datos reales y devuelve EXCLUSIVAMENTE un objeto JSON válido con estas claves:
+Extrae TODOS los datos reales y devuelve EXCLUSIVAMENTE un objeto JSON válido con estas claves exactas:
 {
   "title": "Título claro <= 110 chars (ej: Prueba de jugadores juveniles – Club X – Cat. 2007 a 2011)",
   "clubName": "Nombre del club o academia",
   "offerType": "prueba" | "oferta_club" | "staff",
-  "positionSought": "Todas las posiciones (Prueba abierta)" o posición específica (Arquero, Delantero Centro, Marcador Central, etc.),
+  "staffDepartment": "Solo si offerType es staff: 'Cuerpo Técnico y Dirección Deportiva' | 'Departamento Médico y Rendimiento (Cuerpo Médico)' | 'Logística y Soporte Operativo' | 'Captación y Gestión de Talentos (Scouting)', sino vacío",
+  "positionSought": "Si es prueba abierta usa 'Todas las posiciones (Prueba abierta)'. Si busca puesto específico usa uno de: 'Arquero', 'Marcador Central', 'Lateral Derecho', 'Lateral Izquierdo', 'Volante Central / Defensivo', 'Volante Mixto', 'Enganche / Mediapunta', 'Extremo Derecho', 'Extremo Izquierdo', 'Delantero Centro', 'Segundo Delantero'. Si es staff usa el cargo exacto.",
   "minAge": número entero (12..50; si dice categorías por año ej. 2007 a 2011, calcula edad usando año actual ${currentYear}),
   "maxAge": número entero (>= minAge),
   "preferredFoot": "Derecha" | "Izquierda" | "Ambidiestro" | "Cualquiera",
   "compensationType": "sueldo" | "hospedaje" | "viaticos" | "amateur",
-  "locationCity": "Ciudad",
-  "locationState": "Provincia o Estado",
-  "locationCountry": "País (ej: Argentina, México, España, Uruguay)",
-  "locationAddress": "Predio o dirección exacta si figura, sino vacío",
+  "applicationType": "whatsapp" (si hay número de WhatsApp) | "email" (si pide enviar CV por correo) | "google_form" (si hay formulario externo o link de inscripción) | "in_person" (si es presencial en predio sin WhatsApp/Email/Form) | "in_app",
+  "locationCity": "Localidad o ciudad exacta (ej: La Plata, Rosario, Córdoba, Ciudad Autónoma de Buenos Aires)",
+  "locationState": "Provincia o Estado exacto sin paréntesis extra (ej: Buenos Aires, Ciudad Autónoma de Buenos Aires, Santa Fe, Córdoba, Mendoza)",
+  "locationCountry": "País (ej: Argentina, México, España, Uruguay, Chile, Colombia)",
+  "locationAddress": "Predio, estadio, cancha o dirección exacta que figure en el flyer/texto (ej: Predio Tita Mattiussi, Av. Mitre 470)",
   "deadline": "YYYY-MM-DD (fecha límite futura; si no figura, usa ${defaultFutureDeadline(14)})",
   "description": "Descripción ordenada y completa en español con 📅 Días y horarios, 📍 Sede y 📋 Requisitos extraídos del flyer y texto",
   "contactPhone": "WhatsApp internacional si figura (ej +54911...), sino vacío",
