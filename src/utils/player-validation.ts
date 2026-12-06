@@ -38,7 +38,7 @@ const BLOCKED_URL_SHORTENERS = new Set([
   'rb.gy',
 ]);
 
-function createSafeSocialUrlSchema(allowedHosts: string[], fieldLabel: string) {
+function createSafeSocialUrlSchema(allowedHosts: string[] | null, fieldLabel: string) {
   return z
     .string()
     .trim()
@@ -56,14 +56,18 @@ function createSafeSocialUrlSchema(allowedHosts: string[], fieldLabel: string) {
           const parsed = new URL(val);
           if (parsed.protocol !== 'https:') return false;
           const host = parsed.hostname.toLowerCase();
+          if (!host.includes('.')) return false;
           if (BLOCKED_URL_SHORTENERS.has(host)) return false;
+          if (!allowedHosts || allowedHosts.length === 0) return true;
           return allowedHosts.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
         } catch {
           return false;
         }
       },
       {
-        message: `${fieldLabel} debe ser un enlace https:// válido (${allowedHosts[0]})`,
+        message: allowedHosts?.length
+          ? `${fieldLabel} debe ser un enlace https:// válido (${allowedHosts[0]})`
+          : `${fieldLabel} debe ser un enlace https:// válido`,
       }
     );
 }
@@ -117,18 +121,8 @@ export const savePlayerProfileSchema = z
     youtubeUrl: createSafeSocialUrlSchema(['youtube.com', 'youtu.be'], 'YouTube'),
     xUrl: createSafeSocialUrlSchema(['x.com', 'twitter.com'], 'X (Twitter)'),
     statsProfileUrl: createSafeSocialUrlSchema(
-      [
-        'transfermarkt.com',
-        'transfermarkt.com.ar',
-        'transfermarkt.es',
-        'soccerway.com',
-        'besoccer.com',
-        'bdfutbol.com',
-        'ceroacero.es',
-        'flashscore.com',
-        'sofascore.com',
-      ],
-      'Perfil estadístico (Transfermarkt / Soccerway / BeSoccer)'
+      null,
+      'Perfil estadístico o web externa'
     ),
     nationality: z.string().trim().min(2, { message: 'La nacionalidad es requerida' }),
     currentCity: z.string().trim().optional().transform((v) => (v && v.length >= 2 ? v : 'A especificar')),
