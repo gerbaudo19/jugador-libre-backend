@@ -12,6 +12,7 @@ import { notificationRouter } from './routes/notification.routes';
 import { adminRouter } from './routes/admin.routes';
 import { donationRouter } from './routes/donation.routes';
 import { alertRouter } from './routes/alert.routes';
+import { adRouter } from './routes/ad.routes';
 import { ENV } from './config/env';
 import { logger, requestLoggerMiddleware } from './utils/logger';
 
@@ -152,6 +153,8 @@ export function createApp(
 
   // Rutas de Donaciones y Aporte Comunitario (Mercado Pago)
   app.use('/api/donations', donationRouter);
+  // Red Publicitaria Propia Self-Serve (Mercado Pago)
+  app.use('/api/ads', adRouter);
   // Funcionalidad 5: Sistema de Alertas de Convocatorias
   app.use('/api/alerts', alertRouter);
 

@@ -233,6 +233,27 @@ export class EmailService implements IEmailService {
     });
   }
 
+  async sendCustomEmail(params: {
+    to: string;
+    subject: string;
+    title: string;
+    bodyHtml: string;
+    ctaLabel?: string;
+    ctaUrl?: string;
+  }): Promise<void> {
+    const html = this.buildHtmlWrapper(params.title, params.bodyHtml, params.ctaLabel, params.ctaUrl);
+    await this.dispatchEmail({
+      to: params.to,
+      subject: params.subject,
+      resetLink: params.ctaUrl || ENV.FRONTEND_URL,
+      token: 'custom',
+      expiresInMinutes: 0,
+      html,
+      category: 'welcome',
+      sentAt: new Date(),
+    });
+  }
+
   getLastSentEmail(to?: string): SentEmail | undefined {
     if (to) {
       return [...this.sentEmails].reverse().find((e) => e.to.toLowerCase() === to.toLowerCase());

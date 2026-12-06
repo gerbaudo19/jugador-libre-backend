@@ -42,4 +42,6 @@ export const ENV = {
   SUPABASE_STORAGE_BUCKET: process.env.SUPABASE_STORAGE_BUCKET || 'profile-images',
   CRON_SECRET: process.env.CRON_SECRET || '',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+  AD_MAX_ACTIVE_PREMIUM: process.env.AD_MAX_ACTIVE_PREMIUM ? parseInt(process.env.AD_MAX_ACTIVE_PREMIUM, 10) : 2,
+  AD_MAX_ACTIVE_FEED: process.env.AD_MAX_ACTIVE_FEED ? parseInt(process.env.AD_MAX_ACTIVE_FEED, 10) : 4,
 };

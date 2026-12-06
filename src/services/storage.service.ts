@@ -4,6 +4,7 @@ import path from 'path';
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { ENV } from '../config/env';
 import { logger } from '../utils/logger';
+import { AD_IMAGE_SPECS } from '../types/ad';
 
 export class StorageService {
   private s3Client: S3Client;
@@ -62,6 +63,63 @@ export class StorageService {
       fit: 'inside',
       quality: 82,
     });
+  }
+
+  /**
+   * Valida dimensiones exactas de banners publicitarios (728x90, 320x100 o 300x250 / 2x)
+   * y almacena optimizado en WebP preservando la relación de aspecto.
+   */
+  async uploadAdCreative(
+    inputBuffer: Buffer,
+    mimetype: string,
+    specKey: 'banner_desktop' | 'banner_mobile' | 'feed_native'
+  ): Promise<{ key: string; url: string; size: number; width: number; height: number }> {
+    const spec = AD_IMAGE_SPECS[specKey];
+    let imgWidth = 0;
+    let imgHeight = 0;
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const sharpModule = require('sharp');
+      const sharpFunc = sharpModule.default || sharpModule;
+      const meta = await sharpFunc(inputBuffer).metadata();
+      imgWidth = Number(meta.width || 0);
+      imgHeight = Number(meta.height || 0);
+    } catch {
+      // Fallback básico para lectura de dimensiones PNG/JPEG sin sharp
+      if (inputBuffer.length > 24 && inputBuffer.toString('ascii', 1, 4) === 'PNG') {
+        imgWidth = inputBuffer.readUInt32BE(16);
+        imgHeight = inputBuffer.readUInt32BE(20);
+      }
+    }
+
+    if (imgWidth > 0 && imgHeight > 0) {
+      const matchesExact = spec.allowedSizes.some(
+        (s) => Math.abs(imgWidth - s.width) <= 2 && Math.abs(imgHeight - s.height) <= 2
+      );
+      if (!matchesExact) {
+        const err: any = new Error(
+          `Medida inválida: la imagen debe medir exactamente ${spec.label}. La imagen subida mide ${imgWidth} x ${imgHeight} px.`
+        );
+        err.statusCode = 400;
+        throw err;
+      }
+    }
+
+    const maxTarget = spec.allowedSizes[spec.allowedSizes.length - 1];
+    const stored = await this.optimizeAndStoreImage(inputBuffer, mimetype, {
+      prefix: `ad-${specKey}`,
+      width: maxTarget.width,
+      height: maxTarget.height,
+      fit: 'inside',
+      quality: 85,
+    });
+
+    return {
+      ...stored,
+      width: imgWidth,
+      height: imgHeight,
+    };
   }
 
   private async optimizeAndStoreImage(
