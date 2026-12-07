@@ -287,16 +287,6 @@ export function createAdRouter(deps?: {
         return res.status(400).json({ success: false, message: 'Duración de plan inválida (30d, 90d, 180d o 365d).' });
       }
 
-      const slotInfo = await repo.countOccupiedSlots(placementTier, targetSection);
-      const maxSlots = maxSlotsForTier(placementTier);
-      if (slotInfo.occupied >= maxSlots) {
-        return res.status(409).json({
-          success: false,
-          message: `El cupo máximo simultáneo (${maxSlots}) para este espacio ya está cubierto.`,
-          nextAvailableAt: slotInfo.nextAvailableAt,
-        });
-      }
-
       if (!ENV.MERCADOPAGO_ACCESS_TOKEN) {
         return res.status(503).json({
           success: false,
