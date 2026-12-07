@@ -2,6 +2,13 @@ import crypto from 'crypto';
 import { ENV } from '../config/env';
 import { logger } from '../utils/logger';
 
+export interface Ga4DailyPoint {
+  date: string;
+  label: string;
+  activeUsers: number;
+  pageViews: number;
+}
+
 export interface Ga4TrafficStats {
   propertyId: string;
   periodLabel: string;
@@ -14,6 +21,7 @@ export interface Ga4TrafficStats {
     profesionales: number;
     articulos: number;
   };
+  dailySeries14d: Ga4DailyPoint[];
   updatedAt: string;
 }
 
@@ -114,7 +122,7 @@ export async function getGa4TrafficStats(): Promise<Ga4TrafficStats | null> {
     const token = await getGoogleAccessToken(creds);
     const endpoint = `https://analyticsdata.googleapis.com/v1beta/properties/${ENV.GA4_PROPERTY_ID}:runReport`;
 
-    const [totalsRes, sectionsRes] = await Promise.all([
+    const [totalsRes, sectionsRes, dailyRes] = await Promise.all([
       fetch(endpoint, {
         method: 'POST',
         headers: {
@@ -141,6 +149,19 @@ export async function getGa4TrafficStats(): Promise<Ga4TrafficStats | null> {
           dimensions: [{ name: 'pagePath' }],
           metrics: [{ name: 'screenPageViews' }],
           limit: 500,
+        }),
+      }),
+      fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          dateRanges: [{ startDate: '13daysAgo', endDate: 'today' }],
+          dimensions: [{ name: 'date' }],
+          metrics: [{ name: 'activeUsers' }, { name: 'screenPageViews' }],
+          orderBys: [{ dimension: { dimensionName: 'date' } }],
         }),
       }),
     ]);
@@ -176,6 +197,22 @@ export async function getGa4TrafficStats(): Promise<Ga4TrafficStats | null> {
       }
     }
 
+    const dailySeries14d: Ga4DailyPoint[] = [];
+    if (dailyRes.ok) {
+      const dailyJson: any = await dailyRes.json();
+      for (const row of dailyJson?.rows || []) {
+        const rawDate = String(row?.dimensionValues?.[0]?.value || '');
+        const label =
+          rawDate.length === 8 ? `${rawDate.slice(6, 8)}/${rawDate.slice(4, 6)}` : rawDate;
+        dailySeries14d.push({
+          date: rawDate,
+          label,
+          activeUsers: Number(row?.metricValues?.[0]?.value || 0),
+          pageViews: Number(row?.metricValues?.[1]?.value || 0),
+        });
+      }
+    }
+
     const result: Ga4TrafficStats = {
       propertyId: ENV.GA4_PROPERTY_ID,
       periodLabel: 'Últimos 30 días',
@@ -183,6 +220,7 @@ export async function getGa4TrafficStats(): Promise<Ga4TrafficStats | null> {
       sessions30d,
       pageViews30d,
       sectionViews30d,
+      dailySeries14d,
       updatedAt: new Date().toISOString(),
     };
 

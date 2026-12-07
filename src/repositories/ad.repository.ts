@@ -534,8 +534,8 @@ export class AdRepository {
     }
 
     const [playersRes, scoutsRes, jobsRes, viewsRes, adsRes] = await Promise.all([
-      pool.query(`SELECT COUNT(*)::int AS cnt FROM public.player_profiles`).catch(() => ({ rows: [{ cnt: 0 }] })),
-      pool.query(`SELECT COUNT(*)::int AS cnt FROM public.scout_profiles`).catch(() => ({ rows: [{ cnt: 0 }] })),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM public.players`).catch(() => ({ rows: [{ cnt: 0 }] })),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM public.scouts`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.job_offers WHERE status = 'active'`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.player_profile_views`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool
