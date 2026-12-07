@@ -12,9 +12,9 @@ export const passwordValidation = z
 
 export const registerSchema = z
   .object({
-    role: z.enum(['player', 'scout', 'staff'], {
+    role: z.enum(['player', 'scout', 'staff', 'advertiser'], {
       errorMap: () => ({
-        message: 'Debe seleccionar un rol válido (Futbolista, Staff Técnico o Club)',
+        message: 'Debe seleccionar un rol válido (Futbolista, Staff Técnico, Club o Anunciante)',
       }),
     }),
     email: z
@@ -44,12 +44,15 @@ export const registerSchema = z
           message: `El apellido es obligatorio para el perfil de ${data.role === 'staff' ? 'Staff' : 'Jugador'}`,
         });
       }
-    } else if (data.role === 'scout') {
+    } else if (data.role === 'scout' || data.role === 'advertiser') {
       if (!data.organizationName && (!data.firstName || !data.lastName)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['organizationName'],
-          message: 'El nombre de la entidad o representante es obligatorio',
+          message:
+            data.role === 'advertiser'
+              ? 'El nombre de tu marca o negocio es obligatorio'
+              : 'El nombre de la entidad o representante es obligatorio',
         });
       }
     }

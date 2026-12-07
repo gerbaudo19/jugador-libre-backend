@@ -1,4 +1,5 @@
 export type AdPlacementTier = 'banner_premium' | 'feed_native';
+export type AdTargetSection = 'all' | 'empleos' | 'jugadores' | 'profesionales' | 'articulos';
 export type AdPlanDurationId = '30d' | '90d' | '180d' | '365d';
 export type AdPaymentStatus = 'pending' | 'approved' | 'rejected' | 'refunded' | 'manual';
 export type AdCampaignStatus =
@@ -9,6 +10,42 @@ export type AdCampaignStatus =
   | 'paused'
   | 'rejected'
   | 'expired';
+
+export const AD_SECTION_META: Record<
+  AdTargetSection,
+  { id: AdTargetSection; label: string; shortLabel: string; audienceHint: string }
+> = {
+  empleos: {
+    id: 'empleos',
+    label: 'Convocatorias y Pruebas',
+    shortLabel: 'Convocatorias',
+    audienceHint: 'Jugadores y familias buscando pruebas abiertas, visorías y vacantes activas.',
+  },
+  jugadores: {
+    id: 'jugadores',
+    label: 'Directorio de Futbolistas',
+    shortLabel: 'Jugadores',
+    audienceHint: 'Scouts, agentes, DTs y clubes explorando perfiles técnicos con video y QR.',
+  },
+  profesionales: {
+    id: 'profesionales',
+    label: 'Cuerpo Técnico y Staff',
+    shortLabel: 'Cuerpo Técnico',
+    audienceHint: 'Entrenadores, preparadores físicos, analistas, kinesiólogos y dirigentes.',
+  },
+  articulos: {
+    id: 'articulos',
+    label: 'Editorial y Guías Deportivas',
+    shortLabel: 'Editorial',
+    audienceHint: 'Tráfico orgánico de Google leyendo guías de captación, nutrición y reglamento.',
+  },
+  all: {
+    id: 'all',
+    label: 'Las 4 Secciones Juntas (Pack Completo)',
+    shortLabel: '4 Secciones',
+    audienceHint: 'Presencia simultánea en Convocatorias, Jugadores, Cuerpo Técnico y Editorial.',
+  },
+};
 
 export interface AdDimensionSpec {
   allowedSizes: Array<{ width: number; height: number }>;
@@ -44,7 +81,11 @@ export interface AdPlanOption {
   durationDays: 30 | 90 | 180 | 365;
   label: string;
   discountBadge?: string;
-  pricesArs: Record<AdPlacementTier, number>;
+  pricesArs: {
+    feed_native: number;
+    feed_native_all: number;
+    banner_premium: number;
+  };
 }
 
 export const AD_PLANS: AdPlanOption[] = [
@@ -54,6 +95,7 @@ export const AD_PLANS: AdPlanOption[] = [
     label: '30 días',
     pricesArs: {
       feed_native: 15000,
+      feed_native_all: 25000,
       banner_premium: 35000,
     },
   },
@@ -64,6 +106,7 @@ export const AD_PLANS: AdPlanOption[] = [
     discountBadge: '15% OFF',
     pricesArs: {
       feed_native: 38000,
+      feed_native_all: 65000,
       banner_premium: 90000,
     },
   },
@@ -74,6 +117,7 @@ export const AD_PLANS: AdPlanOption[] = [
     discountBadge: '24% OFF',
     pricesArs: {
       feed_native: 68000,
+      feed_native_all: 115000,
       banner_premium: 160000,
     },
   },
@@ -84,6 +128,7 @@ export const AD_PLANS: AdPlanOption[] = [
     discountBadge: '33% OFF',
     pricesArs: {
       feed_native: 120000,
+      feed_native_all: 200000,
       banner_premium: 280000,
     },
   },
@@ -91,10 +136,12 @@ export const AD_PLANS: AdPlanOption[] = [
 
 export interface DirectAdCampaign {
   id: string;
+  userId: string | null;
   accessCode: string;
   advertiserEmail: string;
   advertiserName: string;
   placementTier: AdPlacementTier;
+  targetSection: AdTargetSection;
   planId: AdPlanDurationId;
   durationDays: 30 | 90 | 180 | 365;
   amountArs: number;
@@ -121,11 +168,17 @@ export interface DirectAdCampaign {
 
 export function getAdPlanMeta(
   placementTier: AdPlacementTier,
-  planId: AdPlanDurationId
+  planId: AdPlanDurationId,
+  targetSection: AdTargetSection = 'all'
 ): { durationDays: 30 | 90 | 180 | 365; amountArs: number; label: string } | null {
   const plan = AD_PLANS.find((p) => p.planId === planId);
   if (!plan) return null;
-  const amountArs = plan.pricesArs[placementTier];
+  const amountArs =
+    placementTier === 'banner_premium'
+      ? plan.pricesArs.banner_premium
+      : targetSection === 'all'
+      ? plan.pricesArs.feed_native_all
+      : plan.pricesArs.feed_native;
   if (!amountArs) return null;
   return {
     durationDays: plan.durationDays,

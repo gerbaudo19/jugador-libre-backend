@@ -1,4 +1,4 @@
-export type UserRole = 'player' | 'scout' | 'admin' | 'staff';
+export type UserRole = 'player' | 'scout' | 'admin' | 'staff' | 'advertiser';
 
 export interface User {
   id: string;
@@ -44,7 +44,7 @@ export interface AuthResponse {
 }
 
 export interface RegisterDTO {
-  role: 'player' | 'scout' | 'staff';
+  role: 'player' | 'scout' | 'staff' | 'advertiser';
   email: string;
   password: string;
   firstName?: string;

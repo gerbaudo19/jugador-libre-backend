@@ -58,7 +58,7 @@ export class AuthService {
     );
   }
 
-  private getRedirectPath(role: 'player' | 'scout' | 'admin' | 'staff'): string {
+  private getRedirectPath(role: 'player' | 'scout' | 'admin' | 'staff' | 'advertiser'): string {
     switch (role) {
       case 'player':
         return '/wizard/ficha-tecnica';
@@ -66,6 +66,8 @@ export class AuthService {
         return '/wizard/staff';
       case 'scout':
         return '/wizard/perfil-institucional';
+      case 'advertiser':
+        return '/publicitar?tab=panel';
       case 'admin':
         return '/admin';
       default:

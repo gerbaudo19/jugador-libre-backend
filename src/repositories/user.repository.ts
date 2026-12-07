@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { Pool } from 'pg';
-import { User, PasswordResetToken } from '../types/auth';
+import { User, UserRole, PasswordResetToken } from '../types/auth';
 import { getDbPool } from '../db/db';
 
 export interface IUserRepository {
@@ -10,7 +10,7 @@ export interface IUserRepository {
   create(userData: {
     email: string;
     password_hash: string;
-    role: 'player' | 'scout' | 'admin' | 'staff';
+    role: UserRole;
     first_name?: string | null;
     last_name?: string | null;
     organization_name?: string | null;
@@ -52,7 +52,7 @@ export class MemoryUserRepository implements IUserRepository {
   async create(userData: {
     email: string;
     password_hash: string;
-    role: 'player' | 'scout' | 'admin' | 'staff';
+    role: UserRole;
     first_name?: string | null;
     last_name?: string | null;
     organization_name?: string | null;
@@ -176,7 +176,7 @@ export class UserRepository implements IUserRepository {
   async create(userData: {
     email: string;
     password_hash: string;
-    role: 'player' | 'scout' | 'admin' | 'staff';
+    role: UserRole;
     first_name?: string | null;
     last_name?: string | null;
     organization_name?: string | null;

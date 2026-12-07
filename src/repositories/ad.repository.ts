@@ -5,6 +5,7 @@ import {
   AdPaymentStatus,
   AdPlacementTier,
   AdPlanDurationId,
+  AdTargetSection,
   DirectAdCampaign,
 } from '../types/ad';
 
@@ -13,6 +14,8 @@ export interface AudienceStats {
   totalClubsAndScouts: number;
   activeOpportunities: number;
   totalProfileViews: number;
+  totalAdImpressions: number;
+  activeSponsorCampaigns: number;
 }
 
 function generateAccessCode(): string {
@@ -28,10 +31,12 @@ function generateAccessCode(): string {
 function mapRow(row: any): DirectAdCampaign {
   return {
     id: row.id,
+    userId: row.user_id || null,
     accessCode: row.access_code,
     advertiserEmail: row.advertiser_email,
     advertiserName: row.advertiser_name,
     placementTier: row.placement_tier,
+    targetSection: (row.target_section || 'all') as AdTargetSection,
     planId: row.plan_id,
     durationDays: Number(row.duration_days) as 30 | 90 | 180 | 365,
     amountArs: Number(row.amount_ars),
@@ -60,13 +65,23 @@ function mapRow(row: any): DirectAdCampaign {
 export class AdRepository {
   private memoryStore: Map<string, DirectAdCampaign> = new Map();
 
-  async countOccupiedSlots(placementTier: AdPlacementTier): Promise<{ occupied: number; nextAvailableAt: string | null }> {
+  async countOccupiedSlots(
+    placementTier: AdPlacementTier,
+    targetSection: AdTargetSection = 'all'
+  ): Promise<{ occupied: number; nextAvailableAt: string | null }> {
     const pool = getDbPool();
+    const matchesSection = (campaignSection: AdTargetSection) => {
+      if (placementTier === 'banner_premium') return true;
+      if (targetSection === 'all' || campaignSection === 'all') return true;
+      return campaignSection === targetSection;
+    };
+
     if (!pool) {
       const now = Date.now();
       const occupied = Array.from(this.memoryStore.values()).filter(
         (c) =>
           c.placementTier === placementTier &&
+          matchesSection(c.targetSection) &&
           (c.status === 'active' || c.status === 'pending_approval' || c.status === 'awaiting_creative') &&
           (!c.expiresAt || new Date(c.expiresAt).getTime() > now)
       );
@@ -79,13 +94,29 @@ export class AdRepository {
       };
     }
 
+    if (placementTier === 'banner_premium' || targetSection === 'all') {
+      const res = await pool.query(
+        `SELECT COUNT(*)::int AS cnt, MIN(expires_at) AS next_exp
+         FROM public.direct_ad_campaigns
+         WHERE placement_tier = $1
+           AND status IN ('active', 'pending_approval', 'awaiting_creative')
+           AND (expires_at IS NULL OR expires_at > NOW())`,
+        [placementTier]
+      );
+      return {
+        occupied: Number(res.rows[0]?.cnt || 0),
+        nextAvailableAt: res.rows[0]?.next_exp ? new Date(res.rows[0].next_exp).toISOString() : null,
+      };
+    }
+
     const res = await pool.query(
       `SELECT COUNT(*)::int AS cnt, MIN(expires_at) AS next_exp
        FROM public.direct_ad_campaigns
        WHERE placement_tier = $1
+         AND target_section IN ('all', $2)
          AND status IN ('active', 'pending_approval', 'awaiting_creative')
          AND (expires_at IS NULL OR expires_at > NOW())`,
-      [placementTier]
+      [placementTier, targetSection]
     );
 
     return {
@@ -95,9 +126,11 @@ export class AdRepository {
   }
 
   async createCampaign(input: {
+    userId?: string | null;
     advertiserEmail: string;
     advertiserName: string;
     placementTier: AdPlacementTier;
+    targetSection?: AdTargetSection;
     planId: AdPlanDurationId;
     durationDays: 30 | 90 | 180 | 365;
     amountArs: number;
@@ -109,15 +142,19 @@ export class AdRepository {
     const nowIso = new Date().toISOString();
     const paymentStatus = input.paymentStatus || 'pending';
     const status = input.status || 'pending_payment';
+    const targetSection: AdTargetSection =
+      input.placementTier === 'banner_premium' ? 'all' : input.targetSection || 'all';
 
     const pool = getDbPool();
     if (!pool) {
       const item: DirectAdCampaign = {
         id,
+        userId: input.userId || null,
         accessCode,
         advertiserEmail: input.advertiserEmail.toLowerCase().trim(),
         advertiserName: input.advertiserName.trim(),
         placementTier: input.placementTier,
+        targetSection,
         planId: input.planId,
         durationDays: input.durationDays,
         amountArs: input.amountArs,
@@ -147,17 +184,19 @@ export class AdRepository {
 
     const res = await pool.query(
       `INSERT INTO public.direct_ad_campaigns (
-        id, access_code, advertiser_email, advertiser_name,
-        placement_tier, plan_id, duration_days, amount_ars,
+        id, user_id, access_code, advertiser_email, advertiser_name,
+        placement_tier, target_section, plan_id, duration_days, amount_ars,
         payment_status, paid_at, status
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
       RETURNING *`,
       [
         id,
+        input.userId || null,
         accessCode,
         input.advertiserEmail.toLowerCase().trim(),
         input.advertiserName.trim(),
         input.placementTier,
+        targetSection,
         input.planId,
         input.durationDays,
         input.amountArs,
@@ -195,6 +234,36 @@ export class AdRepository {
 
     const res = await pool.query(`SELECT * FROM public.direct_ad_campaigns WHERE id = $1 LIMIT 1`, [id]);
     return res.rows[0] ? mapRow(res.rows[0]) : null;
+  }
+
+  async listByUser(userId: string, email: string): Promise<DirectAdCampaign[]> {
+    const cleanEmail = email.trim().toLowerCase();
+    const pool = getDbPool();
+    if (!pool) {
+      const matches = Array.from(this.memoryStore.values()).filter(
+        (c) => c.userId === userId || c.advertiserEmail.toLowerCase() === cleanEmail
+      );
+      matches.forEach((c) => {
+        if (!c.userId) c.userId = userId;
+      });
+      return matches.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    }
+
+    // Vincular automáticamente campañas previas/manuales con el mismo email
+    await pool
+      .query(
+        `UPDATE public.direct_ad_campaigns SET user_id = $1 WHERE user_id IS NULL AND LOWER(advertiser_email) = $2`,
+        [userId, cleanEmail]
+      )
+      .catch(() => {});
+
+    const res = await pool.query(
+      `SELECT * FROM public.direct_ad_campaigns
+       WHERE user_id = $1 OR LOWER(advertiser_email) = $2
+       ORDER BY created_at DESC`,
+      [userId, cleanEmail]
+    );
+    return res.rows.map(mapRow);
   }
 
   async findByAccessCode(code: string, email?: string): Promise<DirectAdCampaign | null> {
@@ -385,13 +454,18 @@ export class AdRepository {
     return res.rows[0] ? mapRow(res.rows[0]) : null;
   }
 
-  async getActiveCampaigns(): Promise<DirectAdCampaign[]> {
+  async getActiveCampaigns(section?: AdTargetSection): Promise<DirectAdCampaign[]> {
     const pool = getDbPool();
     if (!pool) {
       const now = Date.now();
-      return Array.from(this.memoryStore.values()).filter(
-        (c) => c.status === 'active' && (!c.expiresAt || new Date(c.expiresAt).getTime() > now)
-      );
+      return Array.from(this.memoryStore.values()).filter((c) => {
+        if (c.status !== 'active') return false;
+        if (c.expiresAt && new Date(c.expiresAt).getTime() <= now) return false;
+        if (c.placementTier === 'feed_native' && section && section !== 'all') {
+          return c.targetSection === 'all' || c.targetSection === section;
+        }
+        return true;
+      });
     }
 
     const res = await pool.query(
@@ -400,7 +474,13 @@ export class AdRepository {
          AND (expires_at IS NULL OR expires_at > NOW())
        ORDER BY created_at ASC`
     );
-    return res.rows.map(mapRow);
+    const allActive = res.rows.map(mapRow);
+    if (!section || section === 'all') return allActive;
+
+    return allActive.filter((c) => {
+      if (c.placementTier === 'banner_premium') return true;
+      return c.targetSection === 'all' || c.targetSection === section;
+    });
   }
 
   async listAllForAdmin(): Promise<DirectAdCampaign[]> {
@@ -442,19 +522,29 @@ export class AdRepository {
   async getAudienceStats(): Promise<AudienceStats> {
     const pool = getDbPool();
     if (!pool) {
+      const all = Array.from(this.memoryStore.values());
       return {
         totalPlayers: 120,
         totalClubsAndScouts: 18,
         activeOpportunities: 25,
         totalProfileViews: 1450,
+        totalAdImpressions: all.reduce((s, c) => s + c.impressionsCount, 0),
+        activeSponsorCampaigns: all.filter((c) => c.status === 'active').length,
       };
     }
 
-    const [playersRes, scoutsRes, jobsRes, viewsRes] = await Promise.all([
+    const [playersRes, scoutsRes, jobsRes, viewsRes, adsRes] = await Promise.all([
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.player_profiles`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.scout_profiles`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.job_offers WHERE status = 'active'`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.player_profile_views`).catch(() => ({ rows: [{ cnt: 0 }] })),
+      pool
+        .query(
+          `SELECT COALESCE(SUM(impressions_count), 0)::int AS imps,
+                  COUNT(*) FILTER (WHERE status = 'active' AND (expires_at IS NULL OR expires_at > NOW()))::int AS active_cnt
+           FROM public.direct_ad_campaigns`
+        )
+        .catch(() => ({ rows: [{ imps: 0, active_cnt: 0 }] })),
     ]);
 
     return {
@@ -462,6 +552,8 @@ export class AdRepository {
       totalClubsAndScouts: Number(scoutsRes.rows[0]?.cnt || 0),
       activeOpportunities: Number(jobsRes.rows[0]?.cnt || 0),
       totalProfileViews: Number(viewsRes.rows[0]?.cnt || 0),
+      totalAdImpressions: Number(adsRes.rows[0]?.imps || 0),
+      activeSponsorCampaigns: Number(adsRes.rows[0]?.active_cnt || 0),
     };
   }
 }
