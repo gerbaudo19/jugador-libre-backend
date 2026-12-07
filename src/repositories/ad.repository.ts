@@ -10,9 +10,11 @@ import {
 } from '../types/ad';
 
 export interface AudienceStats {
+  totalUsers: number;
   totalPlayers: number;
   totalClubsAndScouts: number;
   activeOpportunities: number;
+  totalApplications: number;
   totalProfileViews: number;
   totalAdImpressions: number;
   activeSponsorCampaigns: number;
@@ -524,19 +526,23 @@ export class AdRepository {
     if (!pool) {
       const all = Array.from(this.memoryStore.values());
       return {
+        totalUsers: 165,
         totalPlayers: 120,
         totalClubsAndScouts: 18,
         activeOpportunities: 25,
+        totalApplications: 42,
         totalProfileViews: 1450,
         totalAdImpressions: all.reduce((s, c) => s + c.impressionsCount, 0),
         activeSponsorCampaigns: all.filter((c) => c.status === 'active').length,
       };
     }
 
-    const [playersRes, scoutsRes, jobsRes, viewsRes, adsRes] = await Promise.all([
+    const [usersRes, playersRes, scoutsRes, jobsRes, appsRes, viewsRes, adsRes] = await Promise.all([
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM public.users`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.players`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.scouts`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.job_offers WHERE status = 'active'`).catch(() => ({ rows: [{ cnt: 0 }] })),
+      pool.query(`SELECT COUNT(*)::int AS cnt FROM public.applications`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool.query(`SELECT COUNT(*)::int AS cnt FROM public.player_profile_views`).catch(() => ({ rows: [{ cnt: 0 }] })),
       pool
         .query(
@@ -548,9 +554,11 @@ export class AdRepository {
     ]);
 
     return {
+      totalUsers: Number(usersRes.rows[0]?.cnt || 0),
       totalPlayers: Number(playersRes.rows[0]?.cnt || 0),
       totalClubsAndScouts: Number(scoutsRes.rows[0]?.cnt || 0),
       activeOpportunities: Number(jobsRes.rows[0]?.cnt || 0),
+      totalApplications: Number(appsRes.rows[0]?.cnt || 0),
       totalProfileViews: Number(viewsRes.rows[0]?.cnt || 0),
       totalAdImpressions: Number(adsRes.rows[0]?.imps || 0),
       activeSponsorCampaigns: Number(adsRes.rows[0]?.active_cnt || 0),
