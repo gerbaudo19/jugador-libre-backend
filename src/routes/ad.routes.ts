@@ -5,6 +5,7 @@ import { ENV } from '../config/env';
 import { AuthenticatedRequest, requireAuth, requireRole } from '../middlewares/auth.middleware';
 import { AdRepository } from '../repositories/ad.repository';
 import { EmailService, IEmailService } from '../services/email.service';
+import { getGa4TrafficStats } from '../services/ga4.service';
 import { StorageService } from '../services/storage.service';
 import {
   AD_IMAGE_SPECS,
@@ -202,7 +203,7 @@ export function createAdRouter(deps?: {
   // 1. Planes públicos, cupos por sección y métricas reales de audiencia
   router.get('/plans', async (_req: Request, res: Response) => {
     try {
-      const [premiumSlots, feedAll, feedEmpleos, feedJugadores, feedProf, feedArt, stats] =
+      const [premiumSlots, feedAll, feedEmpleos, feedJugadores, feedProf, feedArt, stats, ga4Stats] =
         await Promise.all([
           repo.countOccupiedSlots('banner_premium', 'all'),
           repo.countOccupiedSlots('feed_native', 'all'),
@@ -211,6 +212,7 @@ export function createAdRouter(deps?: {
           repo.countOccupiedSlots('feed_native', 'profesionales'),
           repo.countOccupiedSlots('feed_native', 'articulos'),
           repo.getAudienceStats(),
+          getGa4TrafficStats(),
         ]);
 
       const buildSectionSlot = (s: { occupied: number; nextAvailableAt: string | null }) => ({
@@ -257,6 +259,7 @@ export function createAdRouter(deps?: {
             },
           },
           audienceStats: stats,
+          ga4Stats,
         },
       });
     } catch (err: any) {

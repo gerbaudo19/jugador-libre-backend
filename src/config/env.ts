@@ -44,4 +44,6 @@ export const ENV = {
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
   AD_MAX_ACTIVE_PREMIUM: process.env.AD_MAX_ACTIVE_PREMIUM ? parseInt(process.env.AD_MAX_ACTIVE_PREMIUM, 10) : 2,
   AD_MAX_ACTIVE_FEED: process.env.AD_MAX_ACTIVE_FEED ? parseInt(process.env.AD_MAX_ACTIVE_FEED, 10) : 4,
+  GA4_PROPERTY_ID: (process.env.GA4_PROPERTY_ID || '').trim(),
+  GA4_SERVICE_ACCOUNT_JSON: process.env.GA4_SERVICE_ACCOUNT_JSON || '',
 };
