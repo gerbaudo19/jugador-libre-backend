@@ -14,6 +14,7 @@ import { donationRouter } from './routes/donation.routes';
 import { alertRouter } from './routes/alert.routes';
 import { adRouter } from './routes/ad.routes';
 import { ENV } from './config/env';
+import { getDbPool } from './db/db';
 import { logger, requestLoggerMiddleware } from './utils/logger';
 
 export function createApp(
@@ -111,6 +112,16 @@ export function createApp(
           }
         } catch (s3Err) {
           logger.warn(`[UploadsFallback] No se pudo recuperar ${filename} desde S3`, { error: String(s3Err) });
+        }
+      }
+
+      // Auto-sanación de avatares huérfanos tras redeploy en disco efímero
+      if (filename.startsWith('avatar-')) {
+        const pool = getDbPool();
+        if (pool) {
+          pool
+            .query('UPDATE users SET avatar_url = NULL WHERE avatar_url LIKE $1', [`%/${filename}`])
+            .catch(() => {});
         }
       }
 
