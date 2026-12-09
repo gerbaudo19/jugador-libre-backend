@@ -27,6 +27,9 @@ export function createApp(
 ): Application {
   const app: Application = express();
 
+  // Render/Vercel operan detrás de un proxy reverso; habilita IP real del cliente en express-rate-limit
+  app.set('trust proxy', 1);
+
   // Defensa en profundidad: Cabeceras de seguridad HTTP
   app.use(
     helmet({
