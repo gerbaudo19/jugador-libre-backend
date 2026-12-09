@@ -237,6 +237,44 @@ export class AuthService {
   }
 
   /**
+   * Alternar el modo de perfil deportivo entre Futbolista ('player') y Cuerpo Técnico ('staff')
+   */
+  async switchProfileMode(userId: string, targetRole: 'player' | 'staff'): Promise<AuthResponse> {
+    if (targetRole !== 'player' && targetRole !== 'staff') {
+      const err: any = new Error('Modo de perfil inválido. Solo se permite cambiar entre Futbolista y Cuerpo Técnico.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const user = await this.userRepo.findById(userId);
+    if (!user) {
+      const err: any = new Error('Usuario no encontrado');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    if (user.role !== 'player' && user.role !== 'staff') {
+      const err: any = new Error('Solo las cuentas de Futbolista o Cuerpo Técnico pueden cambiar este modo.');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    const updatedUser =
+      user.role === targetRole || !this.userRepo.updateRole
+        ? user
+        : await this.userRepo.updateRole(userId, targetRole);
+
+    const token = this.generateToken(updatedUser);
+    const redirectTo = this.getRedirectPath(updatedUser.role);
+
+    return {
+      token,
+      user: this.toSafeUser(updatedUser),
+      redirectTo,
+    };
+  }
+
+  /**
    * Actualizar foto de perfil del usuario en S3
    */
   async updateAvatar(userId: string, fileBuffer: Buffer, mimetype: string): Promise<SafeUser> {

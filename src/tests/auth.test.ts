@@ -309,4 +309,54 @@ describe('🏆 EPIC 01: Autenticación, Cuentas y Control de Roles', () => {
       assert.match(res.body.message, /ha expirado/i);
     });
   });
+
+  describe('Cambio de modo deportivo (Futbolista <-> Cuerpo Técnico / DT)', () => {
+    it('Registra cuenta como staff y redirige a /wizard/staff, y permite alternar player <-> staff', async () => {
+      const regStaff = await request(app).post('/api/auth/register').send({
+        role: 'staff',
+        firstName: 'Marcelo',
+        lastName: 'Gallardo',
+        email: 'dt.registro@test.com',
+        password: 'Password123',
+      });
+      assert.strictEqual(regStaff.status, 201);
+      assert.strictEqual(regStaff.body.data.user.role, 'staff');
+      assert.strictEqual(regStaff.body.data.redirectTo, '/wizard/staff');
+
+      // Crear jugador y alternar a staff
+      const regPlayer = await request(app).post('/api/auth/register').send({
+        role: 'player',
+        firstName: 'Julián',
+        lastName: 'Álvarez',
+        email: 'player.switch@test.com',
+        password: 'Password123',
+      });
+      assert.strictEqual(regPlayer.status, 201);
+      const playerToken = regPlayer.body.data.token;
+
+      const switchToStaff = await request(app)
+        .patch('/api/auth/switch-profile-mode')
+        .set('Authorization', `Bearer ${playerToken}`)
+        .send({ role: 'staff' });
+      assert.strictEqual(switchToStaff.status, 200);
+      assert.strictEqual(switchToStaff.body.data.user.role, 'staff');
+      assert.strictEqual(switchToStaff.body.data.redirectTo, '/wizard/staff');
+
+      // Alternar de vuelta a player con el nuevo token
+      const switchToPlayer = await request(app)
+        .patch('/api/auth/switch-profile-mode')
+        .set('Authorization', `Bearer ${switchToStaff.body.data.token}`)
+        .send({ role: 'player' });
+      assert.strictEqual(switchToPlayer.status, 200);
+      assert.strictEqual(switchToPlayer.body.data.user.role, 'player');
+      assert.strictEqual(switchToPlayer.body.data.redirectTo, '/wizard/ficha-tecnica');
+
+      // Rechaza roles inválidos como admin
+      const switchInvalid = await request(app)
+        .patch('/api/auth/switch-profile-mode')
+        .set('Authorization', `Bearer ${switchToPlayer.body.data.token}`)
+        .send({ role: 'admin' });
+      assert.strictEqual(switchInvalid.status, 400);
+    });
+  });
 });

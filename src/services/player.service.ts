@@ -72,6 +72,21 @@ export class PlayerService {
     const validated = savePlayerProfileSchema.parse(data);
     const profile = await this.playerRepo.createOrUpdateProfile(userId, validated as any);
 
+    // Mantener sincronizado el rol del usuario ('player' <-> 'staff') al guardar ficha de DT/Staff o Jugador
+    if (this.userRepo.updateRole) {
+      try {
+        const currentUser = await this.userRepo.findById(userId);
+        if (currentUser && (currentUser.role === 'player' || currentUser.role === 'staff')) {
+          const desiredRole = validated.staffDepartment ? 'staff' : 'player';
+          if (currentUser.role !== desiredRole) {
+            await this.userRepo.updateRole(userId, desiredRole);
+          }
+        }
+      } catch {
+        // No bloquear el guardado del perfil si falla la sincronización auxiliar del rol
+      }
+    }
+
     if (this.playerRepo.recordPrivacyAuditLog) {
       await this.playerRepo.recordPrivacyAuditLog({
         actorUserId: userId,

@@ -167,4 +167,30 @@ export class AuthController {
       return this.handleError(res, error);
     }
   };
+
+  switchProfileMode = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      if (!req.user) {
+        return res.status(401).json({
+          success: false,
+          message: 'No autenticado',
+        });
+      }
+
+      const targetRole = req.body?.role;
+      const result = await this.authService.switchProfileMode(req.user.id, targetRole);
+      setAuthCookie(res, result.token);
+
+      return res.status(200).json({
+        success: true,
+        message:
+          result.user.role === 'staff'
+            ? 'Perfil cambiado a Cuerpo Técnico / DT'
+            : 'Perfil cambiado a Futbolista',
+        data: result,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
 }

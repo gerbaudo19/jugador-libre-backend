@@ -22,6 +22,7 @@ export interface IUserRepository {
   markResetTokenUsed(tokenId: string): Promise<void>;
   updatePassword(userId: string, passwordHash: string): Promise<void>;
   incrementTokenVersion?(userId: string): Promise<void>;
+  updateRole?(userId: string, role: UserRole): Promise<User>;
   updateAvatar(userId: string, avatarUrl: string): Promise<User>;
   deleteById?(userId: string): Promise<boolean>;
 }
@@ -125,6 +126,17 @@ export class MemoryUserRepository implements IUserRepository {
       user.updated_at = new Date();
       this.users.set(userId, user);
     }
+  }
+
+  async updateRole(userId: string, role: UserRole): Promise<User> {
+    const user = this.users.get(userId);
+    if (!user) {
+      throw new Error('Usuario no encontrado');
+    }
+    user.role = role;
+    user.updated_at = new Date();
+    this.users.set(userId, user);
+    return { ...user };
   }
 
   async updateAvatar(userId: string, avatarUrl: string): Promise<User> {
@@ -233,6 +245,15 @@ export class UserRepository implements IUserRepository {
     await this.pool.query(query, [userId]);
   }
 
+  async updateRole(userId: string, role: UserRole): Promise<User> {
+    const query = 'UPDATE users SET role = $1, updated_at = NOW() WHERE id = $2 RETURNING *';
+    const res = await this.pool.query(query, [role, userId]);
+    if (res.rows.length === 0) {
+      throw new Error('Usuario no encontrado');
+    }
+    return res.rows[0] as User;
+  }
+
   async updateAvatar(userId: string, avatarUrl: string): Promise<User> {
     const query = 'UPDATE users SET avatar_url = $1, updated_at = NOW() WHERE id = $2 RETURNING *';
     const res = await this.pool.query(query, [avatarUrl, userId]);
@@ -244,6 +265,11 @@ export class UserRepository implements IUserRepository {
 
   async deleteById(userId: string): Promise<boolean> {
     await this.pool.query('DELETE FROM password_reset_tokens WHERE user_id = $1', [userId]);
+    try {
+      await this.pool.query('DELETE FROM job_alerts WHERE user_id = $1', [userId]);
+    } catch {
+      // Ignorar si la tabla aún no existe en algún entorno
+    }
     const res = await this.pool.query('DELETE FROM users WHERE id = $1', [userId]);
     return (res.rowCount ?? 0) > 0;
   }

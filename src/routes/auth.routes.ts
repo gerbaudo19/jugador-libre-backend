@@ -41,6 +41,7 @@ export function createAuthRouter(authController?: AuthController): Router {
   router.post('/forgot-password', authLimiter, controller.forgotPassword);
   router.post('/reset-password', authLimiter, controller.resetPassword);
   router.get('/me', requireAuth, controller.getMe);
+  router.patch('/switch-profile-mode', requireAuth, controller.switchProfileMode);
   router.post('/avatar', requireAuth, upload.single('avatar'), controller.uploadAvatar);
   router.delete('/avatar', requireAuth, controller.deleteAvatar);
 
