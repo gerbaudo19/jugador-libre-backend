@@ -13,6 +13,7 @@ import { adminRouter } from './routes/admin.routes';
 import { donationRouter } from './routes/donation.routes';
 import { alertRouter } from './routes/alert.routes';
 import { adRouter } from './routes/ad.routes';
+import { contactRouter } from './routes/contact.routes';
 import { ENV } from './config/env';
 import { getDbPool } from './db/db';
 import { logger, requestLoggerMiddleware } from './utils/logger';
@@ -171,6 +172,8 @@ export function createApp(
   app.use('/api/ads', adRouter);
   // Funcionalidad 5: Sistema de Alertas de Convocatorias
   app.use('/api/alerts', alertRouter);
+  // Formulario público gratuito de Contacto
+  app.use('/api/contact', contactRouter);
 
   // Manejador global 404
   app.use((req: Request, res: Response) => {
