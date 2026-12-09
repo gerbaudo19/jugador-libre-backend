@@ -80,6 +80,7 @@ export class MemoryPlayerRepository implements IPlayerRepository {
         first_name: data.firstName,
         last_name: data.lastName,
         birth_date: data.birthDate,
+        gender: data.gender ?? existing.gender ?? 'masculino',
         primary_position: data.primaryPosition,
         secondary_position: data.secondaryPosition || null,
         preferred_foot: data.preferredFoot,
@@ -128,6 +129,7 @@ export class MemoryPlayerRepository implements IPlayerRepository {
       first_name: data.firstName,
       last_name: data.lastName,
       birth_date: data.birthDate,
+      gender: data.gender || 'masculino',
       primary_position: data.primaryPosition,
       secondary_position: data.secondaryPosition || null,
       preferred_foot: data.preferredFoot,
@@ -441,6 +443,7 @@ export class PgPlayerRepository implements IPlayerRepository {
         staff_department, licenses_credentials, tools_software,
         linkedin_url, website_url, portfolio_url,
         instagram_url, tiktok_url, youtube_url, x_url, stats_profile_url,
+        gender,
         consent_updated_at, updated_at
       )
       VALUES (
@@ -453,6 +456,7 @@ export class PgPlayerRepository implements IPlayerRepository {
         $27, $28, $29,
         $30, $31, $32,
         $33, $34, $35, $36, $37,
+        $38,
         NOW(), NOW()
       )
       ON CONFLICT (user_id) DO UPDATE SET
@@ -492,6 +496,7 @@ export class PgPlayerRepository implements IPlayerRepository {
         guardian_name = EXCLUDED.guardian_name,
         guardian_dni = EXCLUDED.guardian_dni,
         guardian_relationship = EXCLUDED.guardian_relationship,
+        gender = EXCLUDED.gender,
         consent_updated_at = NOW(),
         updated_at = NOW()
       RETURNING *;
@@ -534,6 +539,7 @@ export class PgPlayerRepository implements IPlayerRepository {
       data.youtubeUrl || null,
       data.xUrl || null,
       data.statsProfileUrl || null,
+      data.gender || 'masculino',
     ];
     const res = await this.pool.query(query, values);
     return res.rows[0];

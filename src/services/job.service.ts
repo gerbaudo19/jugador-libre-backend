@@ -50,6 +50,9 @@ export class JobService {
       compensationType: job.compensation_type,
       offerType: resolveJobOfferType(job, resolvedScout?.organizationName),
       staffDepartment: job.staff_department || null,
+      targetGender:
+        job.target_gender ||
+        (resolveJobOfferType(job, resolvedScout?.organizationName) === 'staff' ? 'mixto' : 'masculino'),
       applicationType: job.application_type || 'in_app',
       applicationUrl: job.application_url || null,
       contactWhatsapp: job.contact_whatsapp || null,

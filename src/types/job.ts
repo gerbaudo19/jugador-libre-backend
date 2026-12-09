@@ -35,6 +35,7 @@ export function isStaffJob(job: { offer_type?: JobOfferType | null; position_sou
 export type CompensationType = 'sueldo' | 'viaticos' | 'hospedaje' | 'amateur';
 export type JobOfferStatus = 'active' | 'paused' | 'closed';
 export type JobOfferType = 'prueba' | 'oferta_club' | 'staff';
+export type JobTargetGender = 'masculino' | 'femenino' | 'mixto';
 export type ApplicationActionType = 'in_app' | 'google_form' | 'whatsapp' | 'email' | 'in_person';
 
 export interface JobOffer {
@@ -52,6 +53,7 @@ export interface JobOffer {
   location_address?: string | null;
   compensation_type: CompensationType;
   offer_type?: JobOfferType | null;
+  target_gender?: JobTargetGender | null;
   staff_department?: string | null;
   application_type?: ApplicationActionType | null;
   application_url?: string | null;
@@ -93,6 +95,7 @@ export interface CreateJobOfferDTO {
   locationAddress?: string;
   compensationType: CompensationType;
   offerType?: JobOfferType;
+  targetGender?: JobTargetGender;
   staffDepartment?: string;
   applicationType?: ApplicationActionType;
   applicationUrl?: string;
@@ -111,6 +114,7 @@ export interface ListActiveJobsFilters {
   position?: string;
   compensationType?: string;
   offerType?: JobOfferType | string;
+  targetGender?: JobTargetGender | string;
   staffDepartment?: string;
   city?: string;
   state?: string;

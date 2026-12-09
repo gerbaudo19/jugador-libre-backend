@@ -306,6 +306,32 @@ describe('🏆 EPIC 07: Búsqueda Inversa y Contacto Directo', () => {
           assert.notEqual(item.phone_whatsapp, null);
         }
       });
+
+      it('debe filtrar estrictamente por rama masculina y femenina (DT-27)', async () => {
+        await playerService.saveProfile('p4-fem', {
+          firstName: 'Camila',
+          lastName: 'Gómez',
+          birthDate: '2003-04-12',
+          gender: 'femenino',
+          primaryPosition: 'Delantero Centro',
+          preferredFoot: 'Derecha',
+          heightCm: 168,
+          weightKg: 60,
+          nationality: 'Argentina',
+          currentCity: 'Buenos Aires',
+          currentCountry: 'Argentina',
+          phoneWhatsapp: '+5491199887766',
+        });
+
+        const femRes = await playerService.searchDirectory({ gender: 'femenino' });
+        assert.equal(femRes.total, 1);
+        assert.equal(femRes.items[0].first_name, 'Camila');
+        assert.equal(femRes.items[0].gender, 'femenino');
+
+        const mascRes = await playerService.searchDirectory({ gender: 'masculino' });
+        assert.equal(mascRes.total, 3);
+        assert.equal(mascRes.items.some((p) => p.first_name === 'Camila'), false);
+      });
     });
   });
 });

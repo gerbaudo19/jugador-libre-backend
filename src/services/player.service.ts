@@ -292,6 +292,9 @@ export class PlayerService {
       if (filters.isStaff === false && Boolean(profile.staff_department)) {
         continue;
       }
+      if (filters.gender && (profile.gender || 'masculino') !== filters.gender) {
+        continue;
+      }
       if (filters.staffDepartment && filters.staffDepartment.trim() !== '') {
         const targetDept = filters.staffDepartment.trim().toLowerCase();
         const pDept = (profile.staff_department || '').toLowerCase();
@@ -394,6 +397,7 @@ export class PlayerService {
         last_name: profile.last_name,
         birth_date: profile.birth_date,
         age,
+        gender: profile.gender || 'masculino',
         primary_position: profile.primary_position,
         secondary_position: profile.secondary_position,
         preferred_foot: profile.preferred_foot,

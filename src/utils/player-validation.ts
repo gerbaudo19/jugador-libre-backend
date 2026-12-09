@@ -76,6 +76,7 @@ export const savePlayerProfileSchema = z
   .object({
     firstName: z.string().trim().min(2, { message: 'El nombre debe tener al menos 2 caracteres' }),
     lastName: z.string().trim().min(2, { message: 'El apellido debe tener al menos 2 caracteres' }),
+    gender: z.enum(['masculino', 'femenino']).optional().default('masculino'),
     birthDate: z
       .string()
       .regex(/^\d{4}-\d{2}-\d{2}$/, { message: 'La fecha de nacimiento debe tener formato AAAA-MM-DD' })

@@ -66,7 +66,11 @@ export class AdminController {
       );
 
       // Filtros de Futbolistas
+      const playerGender = req.query.playerGender ? String(req.query.playerGender) : undefined;
       const players = allPlayers.filter((p: any) => {
+        if (playerGender && playerGender !== 'all' && (p.gender || 'masculino') !== playerGender) {
+          return false;
+        }
         if (playerQuery && String(playerQuery).trim() !== '') {
           const q = String(playerQuery).trim().toLowerCase();
           const matchName = `${p.first_name || ''} ${p.last_name || ''}`.toLowerCase().includes(q);

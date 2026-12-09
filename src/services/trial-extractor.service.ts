@@ -6,6 +6,7 @@ export interface ExtractedTrialData {
   clubName: string;
   offerType: 'prueba' | 'oferta_club' | 'staff';
   staffDepartment: string;
+  targetGender: 'masculino' | 'femenino' | 'mixto';
   positionSought: string;
   minAge: number;
   maxAge: number;
@@ -220,11 +221,19 @@ export function extractTrialDeterministically(
       ? cleanCaption
       : `Convocatoria deportiva publicada por ${clubName} para ${positionSought} (edades ${minAge} a ${maxAge} años) en ${loc.locationCity}, ${loc.locationCountry}.`;
 
+  const targetGender: ExtractedTrialData['targetGender'] =
+    offerType === 'staff'
+      ? 'mixto'
+      : /\b(fútbol\s+femenino|futbol\s+femenino|jugadoras|femenin[oa]s?|damas|sub-\d+\s+fem)/i.test(cleanCaption)
+      ? 'femenino'
+      : 'masculino';
+
   return {
     title: rawTitle,
     clubName,
     offerType,
     staffDepartment,
+    targetGender,
     positionSought,
     minAge,
     maxAge,
@@ -268,6 +277,7 @@ Extrae TODOS los datos reales y devuelve EXCLUSIVAMENTE un objeto JSON válido c
   "clubName": "Nombre del club o academia",
   "offerType": "prueba" | "oferta_club" | "staff",
   "staffDepartment": "Solo si offerType es staff: 'Cuerpo Técnico y Dirección Deportiva' | 'Departamento Médico y Rendimiento (Cuerpo Médico)' | 'Logística y Soporte Operativo' | 'Captación y Gestión de Talentos (Scouting)', sino vacío",
+  "targetGender": "Si offerType es 'staff' usa 'mixto'. Si la convocatoria menciona fútbol femenino, jugadoras, damas o categorías femeninas usa 'femenino'. En caso contrario usa 'masculino'",
   "positionSought": "Si es prueba abierta usa 'Todas las posiciones (Prueba abierta)'. Si busca puesto específico usa uno de: 'Arquero', 'Marcador Central', 'Lateral Derecho', 'Lateral Izquierdo', 'Volante Central / Defensivo', 'Volante Mixto', 'Enganche / Mediapunta', 'Extremo Derecho', 'Extremo Izquierdo', 'Delantero Centro', 'Segundo Delantero'. Si es staff usa el cargo exacto.",
   "minAge": número entero (12..50; si dice categorías por año ej. 2007 a 2011, calcula edad usando año actual ${currentYear}),
   "maxAge": número entero (>= minAge),

@@ -553,4 +553,70 @@ describe('🏆 EPIC 04: Publicación y Ciclo de Vida de Convocatorias / Empleos'
       assert.strictEqual(updateRes.body.data.applicationUrl, null);
     });
   });
+
+  describe('US-4.6: Segmentación por Género (Fútbol Masculino, Femenino y Staff Mixto)', () => {
+    it('Permite publicar convocatoria femenina y filtrar targetGender respetando vacantes staff mixtas', async () => {
+      const femRes = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Prueba Oficial Fútbol Femenino Sub-20',
+          description: 'Convocatoria exclusiva para jugadoras Sub-20 de fútbol femenino en Buenos Aires.',
+          positionSought: 'Todas las posiciones (Prueba abierta)',
+          minAge: 16,
+          maxAge: 20,
+          locationCity: 'Buenos Aires',
+          locationCountry: 'Argentina',
+          compensationType: 'amateur',
+          offerType: 'prueba',
+          targetGender: 'femenino',
+        });
+
+      assert.strictEqual(femRes.status, 201);
+      assert.strictEqual(femRes.body.data.targetGender, 'femenino');
+
+      const staffRes = await request(app)
+        .post('/api/jobs')
+        .set('Authorization', `Bearer ${scoutToken}`)
+        .send({
+          title: 'Preparador/a Físico Plantel Superior',
+          description: 'Búsqueda de preparador o preparadora física con experiencia en fútbol formativo y superior.',
+          positionSought: 'Preparador Físico',
+          minAge: 22,
+          maxAge: 55,
+          locationCity: 'Buenos Aires',
+          locationCountry: 'Argentina',
+          compensationType: 'sueldo',
+          offerType: 'staff',
+          staffDepartment: 'Cuerpo Técnico y Dirección Deportiva',
+        });
+
+      assert.strictEqual(staffRes.status, 201);
+      assert.strictEqual(staffRes.body.data.targetGender, 'mixto');
+
+      // Filtrado para jugadora femenina: ve femenino + mixto (staff), NO ve pruebas masculinas
+      const listFem = await request(app).get('/api/jobs?targetGender=femenino');
+      assert.strictEqual(listFem.status, 200);
+      assert.strictEqual(
+        listFem.body.data.some((j: any) => j.id === femRes.body.data.id),
+        true
+      );
+      assert.strictEqual(
+        listFem.body.data.some((j: any) => j.id === staffRes.body.data.id),
+        true
+      );
+
+      // Filtrado para jugador masculino: ve masculino + mixto (staff), NO ve femenino
+      const listMasc = await request(app).get('/api/jobs?targetGender=masculino');
+      assert.strictEqual(listMasc.status, 200);
+      assert.strictEqual(
+        listMasc.body.data.some((j: any) => j.id === femRes.body.data.id),
+        false
+      );
+      assert.strictEqual(
+        listMasc.body.data.some((j: any) => j.id === staffRes.body.data.id),
+        true
+      );
+    });
+  });
 });

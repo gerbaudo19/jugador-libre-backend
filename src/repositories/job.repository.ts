@@ -127,6 +127,7 @@ export class MemoryJobRepository implements IJobRepository {
       compensation_type: data.compensationType,
       offer_type: defaultType,
       staff_department: data.staffDepartment || null,
+      target_gender: data.targetGender || (defaultType === 'staff' ? 'mixto' : 'masculino'),
       application_type: data.applicationType || 'in_app',
       application_url: data.applicationUrl || null,
       contact_whatsapp: data.contactWhatsapp || null,
@@ -160,6 +161,7 @@ export class MemoryJobRepository implements IJobRepository {
       compensation_type: data.compensationType !== undefined ? data.compensationType : job.compensation_type,
       offer_type: data.offerType !== undefined ? data.offerType : job.offer_type,
       staff_department: data.staffDepartment !== undefined ? data.staffDepartment : job.staff_department,
+      target_gender: data.targetGender !== undefined ? data.targetGender : (job.target_gender ?? 'masculino'),
       application_type: data.applicationType !== undefined ? data.applicationType : job.application_type,
       application_url: data.applicationUrl !== undefined ? data.applicationUrl : job.application_url,
       contact_whatsapp: data.contactWhatsapp !== undefined ? data.contactWhatsapp : job.contact_whatsapp,
@@ -278,6 +280,15 @@ export class MemoryJobRepository implements IJobRepository {
           }
         }
 
+        if (filters?.targetGender === 'masculino' || filters?.targetGender === 'femenino') {
+          const resolvedType = resolveJobOfferType(withScout, withScout.scout?.organization_name);
+          const resolvedTargetGender =
+            withScout.target_gender || (resolvedType === 'staff' ? 'mixto' : 'masculino');
+          if (resolvedTargetGender !== 'mixto' && resolvedTargetGender !== filters.targetGender) {
+            continue;
+          }
+        }
+
         if (filters?.position) {
           const filterPos = filters.position.toLowerCase();
           const jobPos = withScout.position_sought.toLowerCase();
@@ -391,6 +402,7 @@ export class PgJobRepository implements IJobRepository {
         compensation_type,
         offer_type,
         staff_department,
+        target_gender,
         application_type,
         application_url,
         contact_whatsapp,
@@ -400,10 +412,12 @@ export class PgJobRepository implements IJobRepository {
         deadline
       ) VALUES (
         $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
-        $11, $12, $13, $14, $15, $16, $17, $18, $19, 'active', $20
+        $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, 'active', $21
       )
       RETURNING *
     `;
+    const resolvedTargetGender =
+      data.targetGender || (resolvedType === 'staff' ? 'mixto' : 'masculino');
     const values = [
       scoutId,
       data.title,
@@ -419,6 +433,7 @@ export class PgJobRepository implements IJobRepository {
       data.compensationType,
       resolvedType,
       resolvedStaffDepartment,
+      resolvedTargetGender,
       data.applicationType || 'in_app',
       data.applicationUrl || null,
       data.contactWhatsapp || null,
@@ -449,15 +464,16 @@ export class PgJobRepository implements IJobRepository {
         compensation_type = $11,
         offer_type = $12,
         staff_department = $13,
-        application_type = $14,
-        application_url = $15,
-        contact_whatsapp = $16,
-        contact_email = $17,
-        flyer_image_url = $18,
-        status = $19,
-        deadline = $20,
+        target_gender = $14,
+        application_type = $15,
+        application_url = $16,
+        contact_whatsapp = $17,
+        contact_email = $18,
+        flyer_image_url = $19,
+        status = $20,
+        deadline = $21,
         updated_at = NOW()
-      WHERE id = $21
+      WHERE id = $22
       RETURNING *
     `;
     const values = [
@@ -474,6 +490,7 @@ export class PgJobRepository implements IJobRepository {
       data.compensationType !== undefined ? data.compensationType : current.compensation_type,
       data.offerType !== undefined ? data.offerType : (current.offer_type ?? null),
       data.staffDepartment !== undefined ? (data.staffDepartment || null) : (current.staff_department ?? null),
+      data.targetGender !== undefined ? data.targetGender : (current.target_gender ?? (current.offer_type === 'staff' ? 'mixto' : 'masculino')),
       data.applicationType !== undefined ? data.applicationType : (current.application_type ?? 'in_app'),
       data.applicationUrl !== undefined ? (data.applicationUrl || null) : (current.application_url ?? null),
       data.contactWhatsapp !== undefined ? (data.contactWhatsapp || null) : (current.contact_whatsapp ?? null),
@@ -588,6 +605,13 @@ export class PgJobRepository implements IJobRepository {
       );
       values.push(`%${filters.staffDepartment.trim()}%`);
       idx++;
+    }
+
+    if (filters?.targetGender === 'masculino' || filters?.targetGender === 'femenino') {
+      where.push(
+        `COALESCE(j.target_gender, CASE WHEN j.offer_type = 'staff' THEN 'mixto' ELSE 'masculino' END) IN ($${idx++}, 'mixto')`
+      );
+      values.push(filters.targetGender);
     }
 
     if (filters?.position) {
