@@ -39,12 +39,31 @@ function normalizeSection(raw: unknown): AdTargetSection {
   return VALID_SECTIONS.includes(s) ? s : 'all';
 }
 
-function isSafeHttpsUrl(raw: string): boolean {
+function normalizeAdTargetUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  // Permitir emails directos o mailto: o https://user@domain.tld mal tipeado como mail
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  if (emailRegex.test(trimmed)) {
+    return `mailto:${trimmed.toLowerCase()}`;
+  }
+  if (trimmed.toLowerCase().startsWith('mailto:')) {
+    const emailPart = trimmed.slice(7).trim();
+    return emailRegex.test(emailPart) ? `mailto:${emailPart.toLowerCase()}` : null;
+  }
+  if (trimmed.toLowerCase().startsWith('https://')) {
+    const withoutProto = trimmed.slice(8);
+    if (emailRegex.test(withoutProto)) {
+      return `mailto:${withoutProto.toLowerCase()}`;
+    }
+  }
+
   try {
-    const u = new URL(raw.trim());
-    return u.protocol === 'https:';
+    const u = new URL(trimmed);
+    return u.protocol === 'https:' ? u.toString() : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -89,10 +108,14 @@ export function createAdRouter(deps?: {
         payload: { success: false, message: 'La descripción debe tener entre 10 y 160 caracteres.' },
       };
     }
-    if (!adTargetUrl || !isSafeHttpsUrl(String(adTargetUrl))) {
+    const normalizedTargetUrl = adTargetUrl ? normalizeAdTargetUrl(String(adTargetUrl)) : null;
+    if (!normalizedTargetUrl) {
       return {
         status: 400,
-        payload: { success: false, message: 'El enlace de destino debe comenzar con https://' },
+        payload: {
+          success: false,
+          message: 'El enlace de destino debe comenzar con https:// o ser un email válido (mailto:).',
+        },
       };
     }
 
@@ -149,7 +172,7 @@ export function createAdRouter(deps?: {
       adTitle: String(adTitle).trim(),
       adDescription: String(adDescription).trim(),
       adCtaLabel: String(adCtaLabel || 'Visitar sitio').trim().slice(0, 32),
-      adTargetUrl: String(adTargetUrl).trim(),
+      adTargetUrl: normalizedTargetUrl,
       adImageDesktopUrl: desktopUrl,
       adImageMobileUrl: mobileUrl,
     });
