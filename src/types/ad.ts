@@ -134,9 +134,18 @@ export const AD_PLANS: AdPlanOption[] = [
   },
 ];
 
+export interface AdBuyerUserSummary {
+  id: string;
+  email: string;
+  firstName: string;
+  lastName: string;
+  role: string;
+}
+
 export interface DirectAdCampaign {
   id: string;
   userId: string | null;
+  buyerUser?: AdBuyerUserSummary | null;
   accessCode: string;
   advertiserEmail: string;
   advertiserName: string;

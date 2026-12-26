@@ -61,6 +61,17 @@ function mapRow(row: any): DirectAdCampaign {
     clicksCount: Number(row.clicks_count || 0),
     createdAt: new Date(row.created_at).toISOString(),
     updatedAt: new Date(row.updated_at).toISOString(),
+    ...(row.buyer_user_email
+      ? {
+          buyerUser: {
+            id: row.user_id,
+            email: row.buyer_user_email,
+            firstName: row.buyer_first_name || '',
+            lastName: row.buyer_last_name || '',
+            role: row.buyer_user_role || '',
+          },
+        }
+      : {}),
   };
 }
 
@@ -494,12 +505,20 @@ export class AdRepository {
     }
 
     const res = await pool.query(
-      `SELECT * FROM public.direct_ad_campaigns
+      `SELECT c.*,
+              u.email AS buyer_user_email,
+              u.first_name AS buyer_first_name,
+              u.last_name AS buyer_last_name,
+              u.role AS buyer_user_role
+       FROM public.direct_ad_campaigns c
+       LEFT JOIN public.users u ON u.id = c.user_id
        ORDER BY
-         CASE WHEN status = 'pending_approval' THEN 0
-              WHEN status = 'active' THEN 1
-              ELSE 2 END,
-         created_at DESC`
+         CASE WHEN c.status = 'pending_approval' THEN 0
+              WHEN c.status = 'awaiting_creative' THEN 1
+              WHEN c.status = 'active' THEN 2
+              WHEN c.status = 'pending_payment' THEN 3
+              ELSE 4 END,
+         c.created_at DESC`
     );
     return res.rows.map(mapRow);
   }
