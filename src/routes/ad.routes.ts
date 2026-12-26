@@ -668,6 +668,18 @@ export function createAdRouter(deps?: {
     }
   });
 
+  router.get('/admin/:id', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
+    try {
+      const campaign = await repo.findByIdForAdmin(req.params.id);
+      if (!campaign) {
+        return res.status(404).json({ success: false, message: 'Campaña no encontrada.' });
+      }
+      return res.json({ success: true, data: campaign });
+    } catch {
+      return res.status(500).json({ success: false, message: 'Error obteniendo campaña' });
+    }
+  });
+
   router.patch('/admin/:id/moderate', requireAuth, requireRole('admin'), async (req: Request, res: Response) => {
     try {
       const { action, note } = req.body || {};

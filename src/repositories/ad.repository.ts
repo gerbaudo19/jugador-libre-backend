@@ -523,6 +523,27 @@ export class AdRepository {
     return res.rows.map(mapRow);
   }
 
+  async findByIdForAdmin(campaignId: string): Promise<DirectAdCampaign | null> {
+    const pool = getDbPool();
+    if (!pool) {
+      return this.memoryStore.get(campaignId) || null;
+    }
+
+    const res = await pool.query(
+      `SELECT c.*,
+              u.email AS buyer_user_email,
+              u.first_name AS buyer_first_name,
+              u.last_name AS buyer_last_name,
+              u.role AS buyer_user_role
+       FROM public.direct_ad_campaigns c
+       LEFT JOIN public.users u ON u.id = c.user_id
+       WHERE c.id = $1
+       LIMIT 1`,
+      [campaignId]
+    );
+    return res.rows[0] ? mapRow(res.rows[0]) : null;
+  }
+
   async incrementMetric(campaignId: string, field: 'impressions' | 'clicks'): Promise<void> {
     const pool = getDbPool();
     if (!pool) {
