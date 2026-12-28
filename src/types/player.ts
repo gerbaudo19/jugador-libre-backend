@@ -43,6 +43,8 @@ export interface PlayerProfile {
   guardian_dni?: string | null;
   guardian_relationship?: string | null;
   consent_updated_at?: Date;
+  featured_until?: Date | string | null;
+  featured_started_at?: Date | string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -76,6 +78,7 @@ export interface CompletePlayerProfile extends PlayerProfile {
   videos: VideoLink[];
   featured_video?: VideoLink | null;
   can_view_contact?: boolean;
+  is_featured?: boolean;
 }
 
 export interface SavePlayerProfileDTO {
@@ -196,6 +199,8 @@ export interface DirectoryPlayerItem {
   avatar_url?: string | null;
   featured_video?: VideoLink | null;
   experiences_count: number;
+  is_featured?: boolean;
+  featured_until?: string | null;
 }
 
 export interface PrivacyAuditLog {

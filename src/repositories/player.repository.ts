@@ -32,6 +32,11 @@ export interface IPlayerRepository {
   getVideoLinks(playerId: string): Promise<VideoLink[]>;
 
   getAllActiveProfiles(): Promise<PlayerProfile[]>;
+  setFeaturedUntil?(
+    playerId: string,
+    featuredUntil: Date | null,
+    featuredStartedAt?: Date | null
+  ): Promise<PlayerProfile | null>;
   listAllForAdmin?(): Promise<any[]>;
   updatePlayerConsents?(
     userId: string,
@@ -321,6 +326,7 @@ export class MemoryPlayerRepository implements IPlayerRepository {
   }
 
   async getAllActiveProfiles(): Promise<PlayerProfile[]> {
+    const nowMs = Date.now();
     const list: PlayerProfile[] = [];
     for (const p of this.players.values()) {
       const directoryConsented = p.consent_directory_visibility ?? true;
@@ -328,7 +334,30 @@ export class MemoryPlayerRepository implements IPlayerRepository {
         list.push({ ...p });
       }
     }
-    return list;
+    return list.sort((a, b) => {
+      const aFeat = a.featured_until && new Date(a.featured_until).getTime() > nowMs ? 1 : 0;
+      const bFeat = b.featured_until && new Date(b.featured_until).getTime() > nowMs ? 1 : 0;
+      if (aFeat !== bFeat) return bFeat - aFeat;
+      if (aFeat && bFeat) {
+        const aStart = a.featured_started_at ? new Date(a.featured_started_at).getTime() : 0;
+        const bStart = b.featured_started_at ? new Date(b.featured_started_at).getTime() : 0;
+        if (aStart !== bStart) return bStart - aStart;
+      }
+      return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
+    });
+  }
+
+  async setFeaturedUntil(
+    playerId: string,
+    featuredUntil: Date | null,
+    featuredStartedAt?: Date | null
+  ): Promise<PlayerProfile | null> {
+    const existing = this.players.get(playerId);
+    if (!existing) return null;
+    existing.featured_until = featuredUntil;
+    existing.featured_started_at = featuredStartedAt ?? (featuredUntil ? new Date() : null);
+    this.players.set(playerId, existing);
+    return { ...existing };
   }
 
   async listAllForAdmin(): Promise<any[]> {
@@ -690,9 +719,28 @@ export class PgPlayerRepository implements IPlayerRepository {
       FROM players p
       LEFT JOIN users u ON p.user_id = u.id
       WHERE p.is_active_search = TRUE AND COALESCE(p.consent_directory_visibility, TRUE) = TRUE
-      ORDER BY p.updated_at DESC
+      ORDER BY
+        CASE WHEN p.featured_until IS NOT NULL AND p.featured_until > NOW() THEN 0 ELSE 1 END ASC,
+        p.featured_started_at DESC NULLS LAST,
+        p.updated_at DESC
     `);
     return res.rows;
+  }
+
+  async setFeaturedUntil(
+    playerId: string,
+    featuredUntil: Date | null,
+    featuredStartedAt?: Date | null
+  ): Promise<PlayerProfile | null> {
+    const res = await this.pool.query(
+      `UPDATE players
+       SET featured_until = $2,
+           featured_started_at = $3
+       WHERE id = $1
+       RETURNING *`,
+      [playerId, featuredUntil, featuredStartedAt ?? (featuredUntil ? new Date() : null)]
+    );
+    return res.rows[0] || null;
   }
 
   async updatePlayerConsents(

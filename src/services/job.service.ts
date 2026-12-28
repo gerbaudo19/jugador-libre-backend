@@ -66,6 +66,13 @@ export class JobService {
         : null,
       createdAt: job.created_at,
       updatedAt: job.updated_at,
+      isFeatured: Boolean(
+        job.featured_until && new Date(job.featured_until).getTime() > Date.now()
+      ),
+      featuredUntil:
+        job.featured_until && new Date(job.featured_until).getTime() > Date.now()
+          ? new Date(job.featured_until).toISOString()
+          : null,
       applicationsCount: job.applications_count || 0,
       scout: resolvedScout,
     };

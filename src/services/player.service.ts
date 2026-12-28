@@ -50,11 +50,18 @@ export class PlayerService {
     return age;
   }
 
+  private isProfileCurrentlyFeatured(profile: PlayerProfile): boolean {
+    if (!profile.featured_until) return false;
+    const ms = new Date(profile.featured_until).getTime();
+    return !Number.isNaN(ms) && ms > Date.now();
+  }
+
   private async buildCompleteProfile(profile: PlayerProfile): Promise<CompletePlayerProfile> {
     const experiences = await this.playerRepo.getExperiences(profile.id);
     const videos = await this.playerRepo.getVideoLinks(profile.id);
     const featured_video = videos.find((v) => v.is_featured) || (videos.length > 0 ? videos[0] : null);
     const age = this.calculateAge(profile.birth_date);
+    const is_featured = this.isProfileCurrentlyFeatured(profile);
 
     return {
       ...profile,
@@ -62,6 +69,8 @@ export class PlayerService {
       experiences,
       videos,
       featured_video,
+      is_featured,
+      featured_until: is_featured && profile.featured_until ? new Date(profile.featured_until).toISOString() : null,
     };
   }
 
@@ -390,6 +399,7 @@ export class PlayerService {
         if (!filters.hasVideo && featuredVideo) continue;
       }
 
+      const isFeat = this.isProfileCurrentlyFeatured(profile);
       const item: import('../types/player').DirectoryPlayerItem = {
         id: profile.id,
         user_id: profile.user_id,
@@ -416,6 +426,9 @@ export class PlayerService {
         avatar_url: profile.avatar_url || null,
         featured_video: featuredVideo,
         experiences_count: experiencesCount,
+        is_featured: isFeat,
+        featured_until:
+          isFeat && profile.featured_until ? new Date(profile.featured_until).toISOString() : null,
         staff_department: profile.staff_department || null,
         licenses_credentials: profile.licenses_credentials || null,
         tools_software: profile.tools_software || null,

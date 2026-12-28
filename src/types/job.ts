@@ -62,6 +62,8 @@ export interface JobOffer {
   flyer_image_url?: string | null;
   status: JobOfferStatus;
   deadline?: string | null;
+  featured_until?: Date | string | null;
+  featured_started_at?: Date | string | null;
   created_at: Date;
   updated_at: Date;
 }

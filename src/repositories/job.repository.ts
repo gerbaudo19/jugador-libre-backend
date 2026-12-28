@@ -86,6 +86,11 @@ export interface IJobRepository {
   findWithScoutById(id: string): Promise<JobOfferWithScout | null>;
   findByScoutId(scoutId: string, status?: JobOfferStatus): Promise<JobOfferWithScout[]>;
   listActive(filters?: ListActiveJobsFilters): Promise<{ items: JobOfferWithScout[]; total: number }>;
+  setFeaturedUntil?(
+    jobId: string,
+    featuredUntil: Date | null,
+    featuredStartedAt?: Date | null
+  ): Promise<JobOffer | null>;
   listAllForAdmin?(): Promise<JobOfferWithScout[]>;
 }
 
@@ -340,7 +345,18 @@ export class MemoryJobRepository implements IJobRepository {
         return new Date(a.deadline).getTime() - new Date(b.deadline).getTime();
       });
     } else {
-      candidates.sort((a, b) => b.created_at.getTime() - a.created_at.getTime());
+      const nowMs = Date.now();
+      candidates.sort((a, b) => {
+        const aFeat = a.featured_until && new Date(a.featured_until).getTime() > nowMs ? 1 : 0;
+        const bFeat = b.featured_until && new Date(b.featured_until).getTime() > nowMs ? 1 : 0;
+        if (aFeat !== bFeat) return bFeat - aFeat;
+        if (aFeat && bFeat) {
+          const aStart = a.featured_started_at ? new Date(a.featured_started_at).getTime() : 0;
+          const bStart = b.featured_started_at ? new Date(b.featured_started_at).getTime() : 0;
+          if (aStart !== bStart) return bStart - aStart;
+        }
+        return b.created_at.getTime() - a.created_at.getTime();
+      });
     }
 
     const total = candidates.length;
@@ -349,6 +365,19 @@ export class MemoryJobRepository implements IJobRepository {
     const items = candidates.slice(offset, offset + limit);
 
     return { items, total };
+  }
+
+  async setFeaturedUntil(
+    jobId: string,
+    featuredUntil: Date | null,
+    featuredStartedAt?: Date | null
+  ): Promise<JobOffer | null> {
+    const existing = this.jobs.get(jobId);
+    if (!existing) return null;
+    existing.featured_until = featuredUntil;
+    existing.featured_started_at = featuredStartedAt ?? (featuredUntil ? new Date() : null);
+    this.jobs.set(jobId, existing);
+    return { ...existing };
   }
 
   async listAllForAdmin(): Promise<JobOfferWithScout[]> {
@@ -686,7 +715,7 @@ export class PgJobRepository implements IJobRepository {
     const orderBy =
       filters?.sortBy === 'closing_soon'
         ? 'j.deadline ASC NULLS LAST, j.created_at DESC'
-        : 'j.created_at DESC';
+        : 'CASE WHEN j.featured_until IS NOT NULL AND j.featured_until > NOW() THEN 0 ELSE 1 END ASC, j.featured_started_at DESC NULLS LAST, j.created_at DESC';
 
     const dataQuery = `
       SELECT 
@@ -741,6 +770,22 @@ export class PgJobRepository implements IJobRepository {
     `;
     const res = await this.pool.query(query);
     return res.rows;
+  }
+
+  async setFeaturedUntil(
+    jobId: string,
+    featuredUntil: Date | null,
+    featuredStartedAt?: Date | null
+  ): Promise<JobOffer | null> {
+    const res = await this.pool.query(
+      `UPDATE job_offers
+       SET featured_until = $2,
+           featured_started_at = $3
+       WHERE id = $1
+       RETURNING *`,
+      [jobId, featuredUntil, featuredStartedAt ?? (featuredUntil ? new Date() : null)]
+    );
+    return res.rows[0] || null;
   }
 }
 

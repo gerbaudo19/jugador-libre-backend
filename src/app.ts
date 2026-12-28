@@ -13,6 +13,7 @@ import { adminRouter } from './routes/admin.routes';
 import { donationRouter } from './routes/donation.routes';
 import { alertRouter } from './routes/alert.routes';
 import { adRouter } from './routes/ad.routes';
+import { boostRouter } from './routes/boost.routes';
 import { contactRouter } from './routes/contact.routes';
 import { ENV } from './config/env';
 import { getDbPool } from './db/db';
@@ -170,6 +171,8 @@ export function createApp(
   app.use('/api/donations', donationRouter);
   // Red Publicitaria Propia Self-Serve (Mercado Pago)
   app.use('/api/ads', adRouter);
+  // Posicionamiento Destacado en 1.ª Página (Top 15 plazas en los 4 directorios)
+  app.use('/api/boosts', boostRouter);
   // Funcionalidad 5: Sistema de Alertas de Convocatorias
   app.use('/api/alerts', alertRouter);
   // Formulario público gratuito de Contacto
