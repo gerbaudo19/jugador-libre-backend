@@ -37,6 +37,9 @@ export function createJobRouter(jobController?: JobController): Router {
   const controller = jobController || new JobController();
 
   // Rutas de administración para clubes y scouts (antes de /:id para evitar colisiones)
+  router.get('/admin/coverage', requireAuth, requireRole('admin'), controller.getGlobalCoverage);
+  router.post('/admin/maintenance', requireAuth, requireRole('admin'), controller.runMaintenance);
+  router.post('/admin/harvest', requireAuth, requireRole('admin'), controller.runHarvest);
   router.get('/my/offers', requireAuth, requireRole('scout', 'admin'), controller.getMyJobs);
   router.post('/flyer', requireAuth, requireRole('scout', 'admin'), uploadFlyer.single('flyer'), controller.uploadFlyer);
   router.post('/extract-from-flyer', requireAuth, requireSupportOrAdmin, uploadFlyer.single('flyer'), controller.extractFromFlyer);

@@ -121,7 +121,9 @@ export interface ListActiveJobsFilters {
   city?: string;
   state?: string;
   country?: string;
+  region?: string;
   playerAge?: number;
+  birthYear?: number;
   scoutType?: string;
   onlyVerified?: boolean;
   closingSoon?: boolean;

@@ -10,6 +10,136 @@ import {
   UpdateJobOfferDTO,
 } from '../types/job';
 import { getDbPool } from '../db/db';
+import { normalizeSearchText } from '../services/trial-verification.service';
+
+const SEARCH_SYNONYMS: Record<string, string[]> = {
+  arquero: ['arquero', 'portero', 'guardameta', 'goalkeeper', 'goleiro'],
+  portero: ['portero', 'arquero', 'guardameta', 'goalkeeper', 'goleiro'],
+  guardameta: ['guardameta', 'arquero', 'portero', 'goalkeeper', 'goleiro'],
+  goalkeeper: ['goalkeeper', 'arquero', 'portero', 'guardameta', 'goleiro'],
+  goleiro: ['goleiro', 'arquero', 'portero', 'goalkeeper'],
+  delantero: ['delantero', 'striker', 'forward', 'atacante', 'centroavante'],
+  striker: ['striker', 'delantero', 'forward', 'atacante'],
+  forward: ['forward', 'delantero', 'striker', 'atacante'],
+  atacante: ['atacante', 'delantero', 'striker', 'forward'],
+  volante: ['volante', 'mediocampista', 'midfielder', 'enganche'],
+  mediocampista: ['mediocampista', 'volante', 'midfielder'],
+  midfielder: ['midfielder', 'volante', 'mediocampista'],
+  defensor: ['defensor', 'central', 'marcador', 'defender', 'zagueiro'],
+  central: ['central', 'defensor', 'marcador', 'zagueiro'],
+  defender: ['defender', 'defensor', 'central', 'zagueiro'],
+  zagueiro: ['zagueiro', 'defensor', 'central', 'defender'],
+  dt: ['dt', 'director tecnico', 'entrenador', 'coach', 'manager', 'treinador'],
+  entrenador: ['entrenador', 'director tecnico', 'dt', 'coach', 'treinador'],
+  coach: ['coach', 'entrenador', 'director tecnico', 'manager'],
+  pf: ['pf', 'preparador fisico', 'fitness coach'],
+  spain: ['spain', 'espana'],
+  espana: ['espana', 'spain'],
+  mexico: ['mexico'],
+  brazil: ['brazil', 'brasil'],
+  brasil: ['brasil', 'brazil'],
+  usa: ['usa', 'estados unidos', 'united states', 'eeuu'],
+  uk: ['uk', 'reino unido', 'united kingdom', 'england', 'inglaterra'],
+  england: ['england', 'reino unido', 'united kingdom', 'inglaterra'],
+  germany: ['germany', 'alemania', 'deutschland'],
+  alemania: ['alemania', 'germany'],
+  italy: ['italy', 'italia'],
+  italia: ['italia', 'italy'],
+  france: ['france', 'francia'],
+  francia: ['francia', 'france'],
+};
+
+const COUNTRY_ALIAS_GROUPS: string[][] = [
+  ['espana', 'spain'],
+  ['mexico'],
+  ['brasil', 'brazil'],
+  ['estados unidos', 'usa', 'united states', 'eeuu'],
+  ['reino unido', 'uk', 'united kingdom', 'england', 'inglaterra'],
+  ['alemania', 'germany', 'deutschland'],
+  ['italia', 'italy'],
+  ['francia', 'france'],
+  ['peru'],
+  ['argentina'],
+  ['chile'],
+  ['colombia'],
+  ['uruguay'],
+  ['portugal'],
+  ['canada'],
+];
+
+const REGION_COUNTRIES: Record<string, string[]> = {
+  latam: [
+    'argentina',
+    'mexico',
+    'chile',
+    'peru',
+    'colombia',
+    'uruguay',
+    'brasil',
+    'brazil',
+    'ecuador',
+    'paraguay',
+    'bolivia',
+    'venezuela',
+    'costa rica',
+    'panama',
+  ],
+  europe: [
+    'espana',
+    'spain',
+    'reino unido',
+    'uk',
+    'united kingdom',
+    'england',
+    'inglaterra',
+    'alemania',
+    'germany',
+    'italia',
+    'italy',
+    'francia',
+    'france',
+    'portugal',
+  ],
+  north_america: [
+    'mexico',
+    'estados unidos',
+    'usa',
+    'united states',
+    'canada',
+  ],
+};
+
+function expandSearchToken(rawToken: string): string[] {
+  const norm = normalizeSearchText(rawToken);
+  if (!norm) return [];
+  return SEARCH_SYNONYMS[norm] || [norm];
+}
+
+function expandCountryAliases(rawCountry: string): string[] {
+  const norm = normalizeSearchText(rawCountry);
+  if (!norm) return [];
+  const group = COUNTRY_ALIAS_GROUPS.find((g) => g.includes(norm));
+  return group || [norm];
+}
+
+function resolveEffectiveAge(filters?: ListActiveJobsFilters): number | null {
+  if (filters?.playerAge !== undefined && filters?.playerAge !== null && !Number.isNaN(filters.playerAge)) {
+    return filters.playerAge;
+  }
+  if (filters?.birthYear !== undefined && filters?.birthYear !== null && !Number.isNaN(filters.birthYear)) {
+    const currentYear = new Date().getFullYear();
+    if (filters.birthYear >= 1975 && filters.birthYear <= currentYear - 10) {
+      return currentYear - filters.birthYear;
+    }
+  }
+  return null;
+}
+
+const PG_ACCENT_FROM = 'áéíóúàèìòùäëïöüâêîôûãõñç';
+const PG_ACCENT_TO = 'aeiouaeiouaeiouaeiouaonc';
+function pgUnaccent(sqlExpr: string): string {
+  return `translate(LOWER(COALESCE(${sqlExpr}, '')), '${PG_ACCENT_FROM}', '${PG_ACCENT_TO}')`;
+}
 
 const STAFF_KEYWORDS = [
   'director técnico',
@@ -246,20 +376,38 @@ export class MemoryJobRepository implements IJobRepository {
   }
 
   async listActive(filters?: ListActiveJobsFilters): Promise<{ items: JobOfferWithScout[]; total: number }> {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const effectiveAge = resolveEffectiveAge(filters);
     const candidates: JobOfferWithScout[] = [];
     for (const job of this.jobs.values()) {
       if (job.status === 'active') {
+        if (job.deadline && String(job.deadline).slice(0, 10) < todayIso) {
+          continue;
+        }
         const withScout = await this.findWithScoutById(job.id);
         if (!withScout) continue;
 
         if (filters?.q && filters.q.trim().length > 0) {
-          const term = filters.q.trim().toLowerCase();
-          const matchTitle = withScout.title.toLowerCase().includes(term);
-          const matchPosition = withScout.position_sought.toLowerCase().includes(term);
-          const matchCity = withScout.location_city.toLowerCase().includes(term);
-          const matchDesc = withScout.description.toLowerCase().includes(term);
-          const matchClub = (withScout.scout?.organization_name || '').toLowerCase().includes(term);
-          if (!matchTitle && !matchPosition && !matchCity && !matchDesc && !matchClub) {
+          const haystack = normalizeSearchText(
+            [
+              withScout.title,
+              withScout.position_sought,
+              withScout.location_city,
+              withScout.location_state || '',
+              withScout.location_country,
+              withScout.location_address || '',
+              withScout.description,
+              withScout.scout?.organization_name || '',
+            ].join(' ')
+          );
+          const tokens = normalizeSearchText(filters.q)
+            .split(' ')
+            .filter((t) => t.length > 0);
+          const allTokensMatched = tokens.every((token) => {
+            const variants = expandSearchToken(token);
+            return variants.some((v) => haystack.includes(v));
+          });
+          if (!allTokensMatched) {
             continue;
           }
         }
@@ -307,16 +455,26 @@ export class MemoryJobRepository implements IJobRepository {
           continue;
         }
 
-        if (filters?.city && !withScout.location_city.toLowerCase().includes(filters.city.toLowerCase())) {
+        if (filters?.city && !normalizeSearchText(withScout.location_city).includes(normalizeSearchText(filters.city))) {
           continue;
         }
-        if (filters?.country && !withScout.location_country.toLowerCase().includes(filters.country.toLowerCase())) {
-          continue;
+        if (filters?.country && filters.country.trim().length > 0) {
+          const jobCountryNorm = normalizeSearchText(withScout.location_country);
+          const aliases = expandCountryAliases(filters.country);
+          if (!aliases.some((alias) => jobCountryNorm.includes(alias))) {
+            continue;
+          }
+        }
+        if (filters?.region && REGION_COUNTRIES[filters.region]) {
+          const jobCountryNorm = normalizeSearchText(withScout.location_country);
+          const regionList = REGION_COUNTRIES[filters.region];
+          if (!regionList.some((c) => jobCountryNorm.includes(c))) {
+            continue;
+          }
         }
 
-        if (filters?.playerAge !== undefined && filters.playerAge !== null) {
-          const age = filters.playerAge;
-          if (age < withScout.min_age || age > withScout.max_age) {
+        if (effectiveAge !== null) {
+          if (effectiveAge < withScout.min_age || effectiveAge > withScout.max_age) {
             continue;
           }
         }
@@ -606,14 +764,31 @@ export class PgJobRepository implements IJobRepository {
   }
 
   async listActive(filters?: ListActiveJobsFilters): Promise<{ items: JobOfferWithScout[]; total: number }> {
-    const where = ["j.status = 'active'"];
+    const where = [
+      "j.status = 'active'",
+      '(j.deadline IS NULL OR j.deadline >= CURRENT_DATE)',
+    ];
     const values: any[] = [];
     let idx = 1;
 
     if (filters?.q && filters.q.trim().length > 0) {
-      where.push(`(j.title ILIKE $${idx} OR j.position_sought ILIKE $${idx} OR j.location_city ILIKE $${idx} OR COALESCE(j.location_state, '') ILIKE $${idx} OR COALESCE(j.location_address, '') ILIKE $${idx} OR j.description ILIKE $${idx})`);
-      values.push(`%${filters.q.trim()}%`);
-      idx++;
+      const tokens = normalizeSearchText(filters.q)
+        .split(' ')
+        .filter((t) => t.length > 0)
+        .slice(0, 8);
+      if (tokens.length > 0) {
+        const haystackExpr = pgUnaccent(
+          "COALESCE(j.title, '') || ' ' || COALESCE(j.position_sought, '') || ' ' || COALESCE(j.location_city, '') || ' ' || COALESCE(j.location_state, '') || ' ' || COALESCE(j.location_country, '') || ' ' || COALESCE(j.location_address, '') || ' ' || COALESCE(j.description, '') || ' ' || COALESCE(s.organization_name, '')"
+        );
+        for (const token of tokens) {
+          const variants = expandSearchToken(token);
+          const orClauses = variants.map((variant) => {
+            values.push(`%${variant}%`);
+            return `${haystackExpr} LIKE $${idx++}`;
+          });
+          where.push(`(${orClauses.join(' OR ')})`);
+        }
+      }
     }
 
     // DT-24 + Bolsa de Staff: Filtro por Tipo de Publicación ('prueba' | 'oferta_club' | 'staff')
@@ -675,13 +850,27 @@ export class PgJobRepository implements IJobRepository {
       idx++;
     }
     if (filters?.country && filters.country.trim().length > 0) {
-      where.push(`j.location_country ILIKE $${idx++}`);
-      values.push(`%${filters.country.trim()}%`);
+      const aliases = expandCountryAliases(filters.country);
+      const countryExpr = pgUnaccent('j.location_country');
+      const clauses = aliases.map((alias) => {
+        values.push(`%${alias}%`);
+        return `${countryExpr} LIKE $${idx++}`;
+      });
+      where.push(`(${clauses.join(' OR ')})`);
+    }
+    if (filters?.region && REGION_COUNTRIES[filters.region]) {
+      const countryExpr = pgUnaccent('j.location_country');
+      const regionClauses = REGION_COUNTRIES[filters.region].map((countryName) => {
+        values.push(`%${countryName}%`);
+        return `${countryExpr} LIKE $${idx++}`;
+      });
+      where.push(`(${regionClauses.join(' OR ')})`);
     }
 
-    if (filters?.playerAge !== undefined && filters.playerAge !== null) {
+    const effectiveAge = resolveEffectiveAge(filters);
+    if (effectiveAge !== null) {
       where.push(`j.min_age <= $${idx} AND j.max_age >= $${idx}`);
-      values.push(filters.playerAge);
+      values.push(effectiveAge);
       idx++;
     }
 

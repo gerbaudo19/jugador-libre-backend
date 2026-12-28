@@ -3,15 +3,26 @@ import { ZodError } from 'zod';
 import { JobService } from '../services/job.service';
 import { StorageService } from '../services/storage.service';
 import { extractTrialFromFlyerAndCaption } from '../services/trial-extractor.service';
+import {
+  defaultTrialHarvesterService,
+  GlobalHarvesterRegion,
+  TrialHarvesterService,
+} from '../services/trial-harvester.service';
 import { AuthenticatedRequest } from '../middlewares/auth.middleware';
 
 export class JobController {
   private jobService: JobService;
   private storageService: StorageService;
+  private harvesterService: TrialHarvesterService;
 
-  constructor(jobService?: JobService, storageService?: StorageService) {
+  constructor(
+    jobService?: JobService,
+    storageService?: StorageService,
+    harvesterService?: TrialHarvesterService
+  ) {
     this.jobService = jobService || new JobService();
     this.storageService = storageService || new StorageService();
+    this.harvesterService = harvesterService || defaultTrialHarvesterService;
   }
 
   private handleError(res: Response, error: any) {
@@ -50,7 +61,9 @@ export class JobController {
         city,
         state,
         country,
+        region,
         playerAge,
+        birthYear,
         scoutType,
         onlyVerified,
         closingSoon,
@@ -68,7 +81,9 @@ export class JobController {
         city: city as string,
         state: state as string,
         country: country as string,
+        region: region ? String(region) : undefined,
         playerAge: playerAge ? parseInt(playerAge as string, 10) : undefined,
+        birthYear: birthYear ? parseInt(birthYear as string, 10) : undefined,
         scoutType: scoutType ? String(scoutType) : undefined,
         onlyVerified: onlyVerified !== undefined ? onlyVerified === 'true' : undefined,
         closingSoon: closingSoon !== undefined ? closingSoon === 'true' : undefined,
@@ -222,6 +237,54 @@ export class JobController {
           extracted,
           flyerUrl: uploadedFlyer?.url || null,
         },
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Admin: Global coverage stats across countries & branches
+  getGlobalCoverage = async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const stats = await this.harvesterService.getCoverageStats();
+      return res.status(200).json({
+        success: true,
+        data: stats,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Admin: Run expired & broken link cleanup
+  runMaintenance = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const verifyLinks = req.body?.verifyLinks !== false;
+      const summary = await this.harvesterService.runMaintenance({ verifyLinks });
+      return res.status(200).json({
+        success: true,
+        message: `Mantenimiento completado: ${summary.closedExpired} vencidas y ${summary.closedBrokenLinks} enlaces rotos cerrados.`,
+        data: summary,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  // Admin: Run multi-country harvester
+  runHarvest = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const region = (req.body?.region || 'all') as GlobalHarvesterRegion;
+      const dryRun = Boolean(req.body?.dryRun);
+      const summary = await this.harvesterService.runHarvest({
+        region,
+        userId: req.user?.id,
+        dryRun,
+      });
+      return res.status(200).json({
+        success: true,
+        message: `Recolección finalizada (${region}): ${summary.createdCount} convocatorias nuevas publicadas.`,
+        data: summary,
       });
     } catch (error) {
       return this.handleError(res, error);
