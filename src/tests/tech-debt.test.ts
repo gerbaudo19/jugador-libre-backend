@@ -57,9 +57,9 @@ describe('�x:�️ AUDITORÍA DE DEUDA T�0CNICA (DT-03 a DT-16)', () => {
         connect: async () => mockClient,
       } as unknown as Pool;
 
-      // Primera corrida: aplica 001..020
+      // Primera corrida: aplica 001..021
       const firstRun = await runMigrations(mockPool);
-      assert.strictEqual(firstRun.applied.length, 20);
+      assert.strictEqual(firstRun.applied.length, 21);
       assert.strictEqual(firstRun.applied[0], '001_initial_schema.sql');
       assert.strictEqual(firstRun.applied[1], '002_notifications_and_moderation.sql');
       assert.strictEqual(firstRun.applied[2], '003_advanced_search_indexes.sql');
@@ -67,14 +67,15 @@ describe('�x:�️ AUDITORÍA DE DEUDA T�0CNICA (DT-03 a DT-16)', () => {
       assert.strictEqual(firstRun.applied[4], '005_enable_rls_security.sql');
       assert.strictEqual(firstRun.applied[5], '006_expand_job_limits.sql');
       assert.strictEqual(firstRun.applied[19], '020_featured_boosts.sql');
+      assert.strictEqual(firstRun.applied[20], '021_scout_shortlists.sql');
       assert.strictEqual(firstRun.skipped.length, 0);
       assert.ok(executedQueries.some((q) => q === 'BEGIN'));
       assert.ok(executedQueries.some((q) => q === 'COMMIT'));
 
-      // Segunda corrida: detecta versiones 001..020 y las omite
+      // Segunda corrida: detecta versiones 001..021 y las omite
       const secondRun = await runMigrations(mockPool);
       assert.strictEqual(secondRun.applied.length, 0);
-      assert.strictEqual(secondRun.skipped.length, 20);
+      assert.strictEqual(secondRun.skipped.length, 21);
     });
 
     it('Hace ROLLBACK automático si ocurre un error SQL durante una migración', async () => {

@@ -97,4 +97,37 @@ export class ScoutController {
       return this.handleError(res, error);
     }
   };
+
+  listPublicDirectory = async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { q, country, scoutType, onlyVerified, limit, offset } = req.query;
+      const result = await this.scoutService.listPublicDirectory({
+        q: q ? String(q) : undefined,
+        country: country ? String(country) : undefined,
+        scoutType: scoutType ? String(scoutType) : undefined,
+        onlyVerified: onlyVerified === 'true',
+        limit: limit ? parseInt(String(limit), 10) : 24,
+        offset: offset ? parseInt(String(offset), 10) : 0,
+      });
+      return res.status(200).json({
+        success: true,
+        data: result.items,
+        total: result.total,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
+
+  getB2bStats = async (_req: AuthenticatedRequest, res: Response) => {
+    try {
+      const stats = await this.scoutService.getB2bPlatformStats();
+      return res.status(200).json({
+        success: true,
+        data: stats,
+      });
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+  };
 }

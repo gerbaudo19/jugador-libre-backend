@@ -27,3 +27,16 @@ export interface SaveScoutProfileDTO {
   contactPhone?: string;
   bioSummary?: string;
 }
+
+export interface ScoutDirectoryFilters {
+  q?: string;
+  country?: string;
+  scoutType?: string;
+  onlyVerified?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ScoutDirectoryItem extends ScoutProfile {
+  active_jobs_count?: number;
+}

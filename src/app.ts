@@ -15,6 +15,7 @@ import { alertRouter } from './routes/alert.routes';
 import { adRouter } from './routes/ad.routes';
 import { boostRouter } from './routes/boost.routes';
 import { contactRouter } from './routes/contact.routes';
+import { shortlistRouter } from './routes/shortlist.routes';
 import { ENV } from './config/env';
 import { getDbPool } from './db/db';
 import { logger, requestLoggerMiddleware } from './utils/logger';
@@ -177,6 +178,8 @@ export function createApp(
   app.use('/api/alerts', alertRouter);
   // Formulario público gratuito de Contacto
   app.use('/api/contact', contactRouter);
+  // Carpetas compartibles de scouting para cuerpos técnicos y comisiones directivas
+  app.use('/api/shortlists', shortlistRouter);
 
   // Manejador global 404
   app.use((req: Request, res: Response) => {

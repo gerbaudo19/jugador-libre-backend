@@ -1,7 +1,13 @@
 import crypto from 'crypto';
 import { Pool } from 'pg';
-import { SaveScoutProfileDTO, ScoutProfile } from '../types/scout';
+import {
+  SaveScoutProfileDTO,
+  ScoutDirectoryFilters,
+  ScoutDirectoryItem,
+  ScoutProfile,
+} from '../types/scout';
 import { getDbPool } from '../db/db';
+import { normalizeSearchText } from '../services/trial-verification.service';
 
 export interface IScoutRepository {
   createOrUpdateProfile(userId: string, data: SaveScoutProfileDTO): Promise<ScoutProfile>;
@@ -10,6 +16,9 @@ export interface IScoutRepository {
   verifyProfile(scoutId: string): Promise<ScoutProfile | null>;
   setVerifiedStatus?(scoutId: string, isVerified: boolean): Promise<ScoutProfile | null>;
   listAll?(): Promise<ScoutProfile[]>;
+  listPublicDirectory?(
+    filters?: ScoutDirectoryFilters
+  ): Promise<{ items: ScoutDirectoryItem[]; total: number }>;
 }
 
 export class MemoryScoutRepository implements IScoutRepository {
@@ -108,6 +117,52 @@ export class MemoryScoutRepository implements IScoutRepository {
     return Array.from(this.scouts.values()).map((s) => ({ ...s }));
   }
 
+  async listPublicDirectory(
+    filters?: ScoutDirectoryFilters
+  ): Promise<{ items: ScoutDirectoryItem[]; total: number }> {
+    const items: ScoutDirectoryItem[] = [];
+    for (const s of this.scouts.values()) {
+      const org = (s.organization_name || '').trim();
+      if (!org || org === 'Jugador Libre Oficial') continue;
+
+      if (filters?.onlyVerified && !s.is_verified) continue;
+      if (filters?.scoutType && s.scout_type !== filters.scoutType) continue;
+      if (
+        filters?.country &&
+        !normalizeSearchText(s.country).includes(normalizeSearchText(filters.country))
+      ) {
+        continue;
+      }
+      if (filters?.q && filters.q.trim()) {
+        const haystack = normalizeSearchText(
+          `${s.organization_name} ${s.city} ${s.country} ${s.competition_category || ''}`
+        );
+        const tokens = normalizeSearchText(filters.q).split(' ').filter(Boolean);
+        if (!tokens.every((t) => haystack.includes(t))) continue;
+      }
+
+      const user = this.userGetter ? await this.userGetter(s.user_id) : null;
+      items.push({
+        ...s,
+        avatar_url: user?.avatar_url || s.avatar_url || null,
+        active_jobs_count: 0,
+      });
+    }
+
+    items.sort((a, b) => {
+      if (a.is_verified !== b.is_verified) return a.is_verified ? -1 : 1;
+      return b.updated_at.getTime() - a.updated_at.getTime();
+    });
+
+    const total = items.length;
+    const offset = filters?.offset || 0;
+    const limit = filters?.limit || 24;
+    return {
+      items: items.slice(offset, offset + limit),
+      total,
+    };
+  }
+
   clear(): void {
     this.scouts.clear();
   }
@@ -197,6 +252,78 @@ export class PgScoutRepository implements IScoutRepository {
   async listAll(): Promise<ScoutProfile[]> {
     const res = await this.pool.query('SELECT * FROM scouts ORDER BY created_at DESC');
     return res.rows;
+  }
+
+  async listPublicDirectory(
+    filters?: ScoutDirectoryFilters
+  ): Promise<{ items: ScoutDirectoryItem[]; total: number }> {
+    const where: string[] = [
+      "TRIM(COALESCE(s.organization_name, '')) <> ''",
+      "s.organization_name <> 'Jugador Libre Oficial'",
+    ];
+    const values: any[] = [];
+    let idx = 1;
+
+    const unaccent = (expr: string) =>
+      `translate(LOWER(COALESCE(${expr}, '')), 'áéíóúàèìòùäëïöüâêîôûãõñç', 'aeiouaeiouaeiouaeiouaonc')`;
+
+    if (filters?.onlyVerified) {
+      where.push('s.is_verified = TRUE');
+    }
+    if (filters?.scoutType && filters.scoutType.trim()) {
+      where.push(`s.scout_type = $${idx++}`);
+      values.push(filters.scoutType.trim());
+    }
+    if (filters?.country && filters.country.trim()) {
+      where.push(`${unaccent('s.country')} LIKE $${idx++}`);
+      values.push(`%${normalizeSearchText(filters.country)}%`);
+    }
+    if (filters?.q && filters.q.trim()) {
+      const tokens = normalizeSearchText(filters.q).split(' ').filter(Boolean).slice(0, 6);
+      const haystack = unaccent(
+        "COALESCE(s.organization_name, '') || ' ' || COALESCE(s.city, '') || ' ' || COALESCE(s.country, '') || ' ' || COALESCE(s.competition_category, '')"
+      );
+      for (const token of tokens) {
+        where.push(`${haystack} LIKE $${idx++}`);
+        values.push(`%${token}%`);
+      }
+    }
+
+    const whereClause = `WHERE ${where.join(' AND ')}`;
+    const countRes = await this.pool.query(
+      `SELECT COUNT(*)::int AS count FROM scouts s ${whereClause}`,
+      values
+    );
+    const total = countRes.rows[0]?.count || 0;
+
+    const limit = Math.min(100, Math.max(1, filters?.limit || 24));
+    const offset = Math.max(0, filters?.offset || 0);
+
+    const dataRes = await this.pool.query(
+      `
+      SELECT
+        s.*,
+        u.avatar_url,
+        (
+          SELECT COUNT(*)::int
+          FROM job_offers j
+          WHERE j.scout_id = s.id
+            AND j.status = 'active'
+            AND (j.deadline IS NULL OR j.deadline >= CURRENT_DATE)
+        ) AS active_jobs_count
+      FROM scouts s
+      LEFT JOIN users u ON s.user_id = u.id
+      ${whereClause}
+      ORDER BY s.is_verified DESC, active_jobs_count DESC, s.updated_at DESC
+      LIMIT $${idx++} OFFSET $${idx++}
+      `,
+      [...values, limit, offset]
+    );
+
+    return {
+      items: dataRes.rows,
+      total,
+    };
   }
 }
 
