@@ -1,3 +1,4 @@
+import { createWorker } from 'tesseract.js';
 import { ENV } from '../config/env';
 import { logger } from '../utils/logger';
 
@@ -703,6 +704,28 @@ Devuelve EXCLUSIVAMENTE un JSON válido (sin texto adicional) con estas claves:
   return await enrichWithFreeWebSearchAgent(data, caption);
 }
 
+async function extractOcrTextFromImageBase64(imageBase64: string): Promise<string> {
+  if (!imageBase64) return '';
+  let worker: any = null;
+  try {
+    const buffer = Buffer.from(imageBase64, 'base64');
+    worker = await createWorker('spa+eng');
+    const result = await Promise.race([
+      worker.recognize(buffer),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+    ]);
+    const text = result?.data?.text;
+    return typeof text === 'string' ? text.trim() : '';
+  } catch (err) {
+    logger.warn('[TrialExtractor] OCR Tesseract omitido', { error: String(err) });
+    return '';
+  } finally {
+    if (worker) {
+      await worker.terminate().catch(() => {});
+    }
+  }
+}
+
 export async function extractTrialFromFlyerAndCaption(
   input: ExtractTrialInput
 ): Promise<ExtractedTrialData> {
@@ -799,6 +822,14 @@ ${caption || '(Sin texto adicional, leer directamente del flyer)'}`;
     }
   }
 
-  const deterministic = extractTrialDeterministically(caption, input.sourceUrl);
-  return await enrichMissingTrialDetailsWithAgent(deterministic, caption);
+  let effectiveCaption = caption;
+  if (hasImage && input.imageBase64) {
+    const ocrText = await extractOcrTextFromImageBase64(input.imageBase64);
+    if (ocrText) {
+      effectiveCaption = [caption, ocrText].filter(Boolean).join('\n\n').trim();
+    }
+  }
+
+  const deterministic = extractTrialDeterministically(effectiveCaption, input.sourceUrl);
+  return await enrichMissingTrialDetailsWithAgent(deterministic, effectiveCaption);
 }
