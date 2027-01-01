@@ -487,6 +487,94 @@ export function extractTrialDeterministically(
   };
 }
 
+async function enrichMissingTrialDetailsWithAgent(
+  data: ExtractedTrialData,
+  caption: string
+): Promise<ExtractedTrialData> {
+  if (!ENV.GEMINI_API_KEY) return data;
+  const needsAddress = !data.locationAddress || !data.locationAddress.trim();
+  const needsCity = !data.locationCity || !data.locationCity.trim();
+  const needsState = !data.locationState || !data.locationState.trim();
+  const needsMoreContext = !data.description || data.description.trim().length < 180;
+
+  if (!needsAddress && !needsCity && !needsState && !needsMoreContext) {
+    return data;
+  }
+
+  const clubQuery = (data.clubName || data.title || '').trim();
+  if (!clubQuery) return data;
+
+  try {
+    const prompt = `Eres un agente investigador de fútbol encargado de completar datos faltantes de una convocatoria real.
+Datos actuales extraídos del flyer/caption:
+- Título: ${data.title}
+- Club/Academia: ${clubQuery}
+- Ciudad actual: ${data.locationCity || '(vacío)'}
+- Provincia/Estado actual: ${data.locationState || '(vacío)'}
+- País actual: ${data.locationCountry || '(vacío)'}
+- Dirección/Predio actual: ${data.locationAddress || '(vacío)'}
+- Texto original: ${caption.slice(0, 600)}
+
+Usa búsqueda web para verificar la ubicación oficial del club o predio de entrenamiento (ciudad, provincia/estado, país, dirección del predio) y cualquier dato útil verificado de pruebas/captación de ese club.
+Devuelve EXCLUSIVAMENTE un JSON válido (sin texto adicional) con estas claves:
+{
+  "locationCity": "ciudad verificada o vacío si no se confirma",
+  "locationState": "provincia o estado verificado o vacío",
+  "locationCountry": "país en español o vacío",
+  "locationAddress": "nombre del predio y dirección verificada o vacío",
+  "extraDetails": "1 o 2 oraciones breves verificadas (ej: predio oficial, requisitos habituales o canal de contacto oficial) sin inventar fechas ni teléfonos"
+}`;
+
+    const res = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${ENV.GEMINI_API_KEY}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          tools: [{ googleSearch: {} }],
+          generationConfig: { temperature: 0.1 },
+        }),
+      }
+    );
+
+    if (!res.ok) return data;
+    const json: any = await res.json();
+    const text = json?.candidates?.[0]?.content?.parts
+      ?.map((p: any) => p?.text || '')
+      .join('\n')
+      .trim();
+    if (!text) return data;
+
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) return data;
+    const enriched = JSON.parse(jsonMatch[0]);
+
+    const mergedDescription =
+      enriched.extraDetails &&
+      typeof enriched.extraDetails === 'string' &&
+      enriched.extraDetails.trim() &&
+      !(data.description || '').includes(enriched.extraDetails.trim().slice(0, 25))
+        ? `${(data.description || '').trim()}\n\n📍 Datos verificados del club / predio:\n${enriched.extraDetails.trim()}`.trim()
+        : data.description;
+
+    return {
+      ...data,
+      locationCity: data.locationCity?.trim() || enriched.locationCity?.trim() || data.locationCity,
+      locationState: data.locationState?.trim() || enriched.locationState?.trim() || data.locationState,
+      locationCountry:
+        data.locationCountry?.trim() || enriched.locationCountry?.trim() || data.locationCountry,
+      locationAddress:
+        data.locationAddress?.trim() || enriched.locationAddress?.trim() || data.locationAddress,
+      description: mergedDescription,
+    };
+  } catch (err) {
+    logger.warn('[TrialExtractor] Agente de enriquecimiento omitido', { error: String(err) });
+    return data;
+  }
+}
+
 export async function extractTrialFromFlyerAndCaption(
   input: ExtractTrialInput
 ): Promise<ExtractedTrialData> {
@@ -563,7 +651,7 @@ ${caption || '(Sin texto adicional, leer directamente del flyer)'}`;
         if (rawText) {
           const parsed = JSON.parse(rawText);
           const fallback = extractTrialDeterministically(caption, input.sourceUrl);
-          return {
+          const combined: ExtractedTrialData = {
             ...fallback,
             ...parsed,
             minAge: Math.max(12, Math.min(50, Number(parsed.minAge) || fallback.minAge)),
@@ -573,6 +661,7 @@ ${caption || '(Sin texto adicional, leer directamente del flyer)'}`;
             ),
             extractionMode: 'gemini-vision',
           };
+          return await enrichMissingTrialDetailsWithAgent(combined, caption);
         }
       }
     } catch (err) {
