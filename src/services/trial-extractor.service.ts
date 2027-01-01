@@ -23,6 +23,7 @@ export interface ExtractedTrialData {
   contactPhone: string;
   contactEmail: string;
   applicationUrl: string;
+  ocrText?: string;
   extractionMode: 'gemini-vision' | 'deterministic';
 }
 
@@ -709,10 +710,10 @@ async function extractOcrTextFromImageBase64(imageBase64: string): Promise<strin
   let worker: any = null;
   try {
     const buffer = Buffer.from(imageBase64, 'base64');
-    worker = await createWorker('spa+eng');
+    worker = await createWorker('spa');
     const result = await Promise.race([
       worker.recognize(buffer),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 12000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 25000)),
     ]);
     const text = result?.data?.text;
     return typeof text === 'string' ? text.trim() : '';
@@ -823,13 +824,15 @@ ${caption || '(Sin texto adicional, leer directamente del flyer)'}`;
   }
 
   let effectiveCaption = caption;
+  let ocrText = '';
   if (hasImage && input.imageBase64) {
-    const ocrText = await extractOcrTextFromImageBase64(input.imageBase64);
+    ocrText = await extractOcrTextFromImageBase64(input.imageBase64);
     if (ocrText) {
       effectiveCaption = [caption, ocrText].filter(Boolean).join('\n\n').trim();
     }
   }
 
   const deterministic = extractTrialDeterministically(effectiveCaption, input.sourceUrl);
-  return await enrichMissingTrialDetailsWithAgent(deterministic, effectiveCaption);
+  const enriched = await enrichMissingTrialDetailsWithAgent(deterministic, effectiveCaption);
+  return ocrText ? { ...enriched, ocrText } : enriched;
 }
