@@ -53,6 +53,14 @@ export function createAdminRouter(controller?: AdminController): Router {
       return res.status(401).json({ success: false, message: 'No autorizado' });
     }
 
+    if (process.env.ENABLE_NIGHTLY_HARVEST !== 'true') {
+      return res.status(200).json({
+        success: true,
+        status: 'paused_manual_curation',
+        message: 'Harvester automático pausado: las convocatorias se cargan manualmente.',
+      });
+    }
+
     if (isHarvesterRunning) {
       return res.status(200).json({
         success: true,
