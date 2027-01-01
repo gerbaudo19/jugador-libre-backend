@@ -104,7 +104,7 @@ export function createBoostRouter(deps?: {
       if (req.user) {
         myOrders = await repo.listByUser(req.user.id);
 
-        if (req.user.role === 'scout') {
+        if (req.user.role === 'scout' || req.user.role === 'curator') {
           const scout = await scoutRepo.getProfileByUserId(req.user.id);
           const scoutJobsRaw = scout ? await jobRepo.findByScoutId(scout.id, 'active') : [];
           const nowMs = Date.now();
@@ -227,7 +227,7 @@ export function createBoostRouter(deps?: {
       let alreadyFeatured = false;
       const nowMs = Date.now();
 
-      if (authUser.role === 'scout' || jobId) {
+      if (authUser.role === 'scout' || authUser.role === 'curator' || jobId) {
         targetType = 'job';
         directoryType = 'empleos';
         if (!jobId) {

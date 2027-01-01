@@ -157,8 +157,8 @@ export class PlayerController {
       const { id } = req.params;
       const { jobTitle, scoutClubName } = req.query;
 
-      // Solo scouts o admins autenticados pueden generar el enlace directo
-      if (!req.user || (req.user.role !== 'scout' && req.user.role !== 'admin')) {
+      // Solo scouts, curadores o admins autenticados pueden generar el enlace directo
+      if (!req.user || (req.user.role !== 'scout' && req.user.role !== 'curator' && req.user.role !== 'admin')) {
         return res.status(403).json({
           success: false,
           message: 'Inicia sesión como club o agente para contactar al jugador',

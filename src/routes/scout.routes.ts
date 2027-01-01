@@ -18,21 +18,21 @@ export function createScoutRouter(scoutController?: ScoutController): Router {
   router.get(
     "/me",
     requireAuth,
-    requireRole("scout", "admin"),
+    requireRole("scout", "curator", "admin"),
     (req, res) => controller.getMyProfile(req as any, res)
   );
 
   router.put(
     "/me",
     requireAuth,
-    requireRole("scout", "admin"),
+    requireRole("scout", "curator", "admin"),
     (req, res) => controller.saveProfile(req as any, res)
   );
 
   router.post(
     "/verify-google-pay",
     requireAuth,
-    requireRole("scout", "admin"),
+    requireRole("scout", "curator", "admin"),
     (req, res) => controller.verifyGooglePay(req as any, res)
   );
 

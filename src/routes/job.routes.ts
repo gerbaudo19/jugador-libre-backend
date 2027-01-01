@@ -6,6 +6,7 @@ import { AuthenticatedRequest, requireAuth, requireRole } from '../middlewares/a
 function requireSupportOrAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
   const email = (req.user?.email || '').toLowerCase();
   if (
+    req.user?.role === 'curator' ||
     req.user?.role === 'admin' ||
     email === 'soportejugadorlibre@gmail.com' ||
     email.endsWith('@jugadorlibre.com')
@@ -40,12 +41,12 @@ export function createJobRouter(jobController?: JobController): Router {
   router.get('/admin/coverage', requireAuth, requireRole('admin'), controller.getGlobalCoverage);
   router.post('/admin/maintenance', requireAuth, requireRole('admin'), controller.runMaintenance);
   router.post('/admin/harvest', requireAuth, requireRole('admin'), controller.runHarvest);
-  router.get('/my/offers', requireAuth, requireRole('scout', 'admin'), controller.getMyJobs);
-  router.post('/flyer', requireAuth, requireRole('scout', 'admin'), uploadFlyer.single('flyer'), controller.uploadFlyer);
+  router.get('/my/offers', requireAuth, requireRole('scout', 'curator', 'admin'), controller.getMyJobs);
+  router.post('/flyer', requireAuth, requireRole('scout', 'curator', 'admin'), uploadFlyer.single('flyer'), controller.uploadFlyer);
   router.post('/extract-from-flyer', requireAuth, requireSupportOrAdmin, uploadFlyer.single('flyer'), controller.extractFromFlyer);
-  router.post('/', requireAuth, requireRole('scout', 'admin'), controller.createJob);
-  router.patch('/:id/status', requireAuth, requireRole('scout', 'admin'), controller.updateStatus);
-  router.put('/:id', requireAuth, requireRole('scout', 'admin'), controller.updateJob);
+  router.post('/', requireAuth, requireRole('scout', 'curator', 'admin'), controller.createJob);
+  router.patch('/:id/status', requireAuth, requireRole('scout', 'curator', 'admin'), controller.updateStatus);
+  router.put('/:id', requireAuth, requireRole('scout', 'curator', 'admin'), controller.updateJob);
 
   // Rutas públicas
   router.get('/', controller.listActive);

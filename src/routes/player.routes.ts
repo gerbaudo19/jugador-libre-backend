@@ -13,7 +13,7 @@ export function createPlayerRouter(playerController?: PlayerController): Router 
   router.get('/videos/verify', optionalAuth, controller.verifyVideoLink);
 
   // US-7.2: Generar enlace WhatsApp (CA 7.2.1)
-  router.get('/profile/:id/whatsapp', requireAuth, requireRole('scout', 'admin'), controller.getWhatsAppLink);
+  router.get('/profile/:id/whatsapp', requireAuth, requireRole('scout', 'curator', 'admin'), controller.getWhatsAppLink);
 
   // Rutas públicas (para clubes, agentes o enlaces compartidos con privacidad CA 7.1.2)
   router.get('/profile/:id', optionalAuth, controller.getPublicProfile);
@@ -22,8 +22,8 @@ export function createPlayerRouter(playerController?: PlayerController): Router 
   router.get('/me', requireAuth, requireRole('player', 'staff', 'admin'), controller.getMyProfile);
   router.put('/me', requireAuth, requireRole('player', 'staff', 'admin'), controller.saveProfile);
   router.patch('/me/consents', requireAuth, requireRole('player', 'staff', 'admin'), controller.updateMyConsents);
-  router.get('/me/export-data', requireAuth, requireRole('player', 'staff', 'scout', 'admin'), controller.exportMyData);
-  router.delete('/me/account', requireAuth, requireRole('player', 'staff', 'scout', 'admin'), controller.deleteMyAccount);
+  router.get('/me/export-data', requireAuth, requireRole('player', 'staff', 'scout', 'curator', 'admin'), controller.exportMyData);
+  router.delete('/me/account', requireAuth, requireRole('player', 'staff', 'scout', 'curator', 'admin'), controller.deleteMyAccount);
 
   // Trayectoria deportiva / profesional
   router.post('/me/experiences', requireAuth, requireRole('player', 'staff', 'admin'), controller.addExperience);

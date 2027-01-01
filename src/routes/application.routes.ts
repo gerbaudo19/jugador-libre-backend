@@ -12,9 +12,9 @@ export function createApplicationRouter(applicationController?: ApplicationContr
   router.get('/my', requireAuth, requireRole('player', 'staff'), controller.getMyApplications);
 
   // Rutas para Clubes / Scouts (US-6.2 ATS y DT-11 Invitación Directa)
-  router.post('/invite', requireAuth, requireRole('scout', 'admin'), controller.invitePlayer);
-  router.get('/job/:jobOfferId/candidates', requireAuth, requireRole('scout', 'admin'), controller.getCandidates);
-  router.patch('/:id/status', requireAuth, requireRole('scout', 'admin'), controller.updateStatus);
+  router.post('/invite', requireAuth, requireRole('scout', 'curator', 'admin'), controller.invitePlayer);
+  router.get('/job/:jobOfferId/candidates', requireAuth, requireRole('scout', 'curator', 'admin'), controller.getCandidates);
+  router.patch('/:id/status', requireAuth, requireRole('scout', 'curator', 'admin'), controller.updateStatus);
 
   return router;
 }
